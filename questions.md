@@ -1,7 +1,12 @@
 # Questions for the radio owner
 
-**v0.1.0 is built and published:** https://github.com/fluoroom/N76-multi-aprs/releases/tag/v0.1.0
-(Android APK + unsigned iOS app). The CI Android and iOS jobs both passed.
+**v0.1.1 is built and published:** https://github.com/fluoroom/N76-multi-aprs/releases/tag/v0.1.1
+(Android APK + unsigned iOS app).
+
+**Correction in 0.1.1:** Data mode (the radio's APRS/digital mode) and automatic
+location sharing are separate. The app now leaves Data mode ON and disables only
+the "Automatically share location" interval (sets it to 0). The previous build
+cleared the vendor Data-mode bit; that is fixed. Please re-test with 0.1.1.
 
 Quick answers can be typed next to each item, or just reply in chat with the
 numbers. The app currently uses the **default/assumption** line when nothing is
@@ -19,12 +24,12 @@ The four setup questions already answered:
 
 ## P0 — core behavior that must be confirmed on the radio
 
-### Q1. Does a manual `sendLocation` trigger transmit with share-location OFF?
+### Q1. Does a manual `sendLocation` trigger transmit with auto-share OFF and Data mode ON?
 
-The app sets BSS `shouldShareLocation = false` and then sends
-`DO_PROG_FUNC` with effect 19 (`sendLocation`).
+The app sets the radio's automatic location-sharing interval to **0**, keeps
+**Data mode ON**, then sends `DO_PROG_FUNC` with effect 19 (`sendLocation`).
 
-- Test: with share OFF, tap **Send one native beacon now**.
+- Test: with the interval at 0 and Data mode ON, tap **Send one native beacon now**.
 - **Assumption:** the radio transmits one position beacon. This is the entire
   premise; if it does not, the app must instead use a different trigger.
 
@@ -34,7 +39,8 @@ Answer: `__________` (yes/no + what the radio did)
 
 The protocol exposes an 8-bit “auto share location channel” field:
 `0 = CURRENT`, otherwise `channel id + 1`. The app treats this as the radio's
-APRS/digital-mode channel selector.
+APRS/digital-mode channel selector. This is separate from the Data mode
+enable bit, which 0.1.1 no longer touches.
 
 - Test: change the beacon channel in the radio menu and compare the app's
   **Beacon channel** value on the Radio screen.
@@ -209,7 +215,7 @@ Link used (Classic/BLE):
 Mode:
 Targets:
 Interval:
-Q1 manual trigger with share OFF:
+Q1 manual trigger, share interval 0, data mode ON:
 Q2 beacon channel mapping:
 Q3 APRS receive while on VFO:
 Q4 writes persist / NVRAM:

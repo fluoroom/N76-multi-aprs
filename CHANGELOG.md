@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.1.1 — 2026-11-28
+
+Correction after vendor-APK inspection: data mode and automatic location
+sharing are separate radio settings.
+
+- **Data mode (APRS/digital mode) is no longer disabled.** The previous build
+  cleared the vendor "Data mode" bit in the BSS block.
+- Automatic location sharing is disabled by setting the radio's share interval
+  to zero, exactly the "Automatically share location" setting.
+- The app now preserves the whole BSS block length (52 bytes on current
+  firmware) instead of truncating to 46, so trailing vendor state is kept.
+- Data mode is ensured ON for the session and both data mode and the original
+  share interval are restored on stop.
+- Snapshots store the share interval and data mode; v0.1.0 snapshots are
+  migrated from their saved raw BSS block.
+- UI now shows **Data mode** and **Auto share** separately.
+
 ## 0.1.0 — 2026-11-28
 
 Initial Android-first build.

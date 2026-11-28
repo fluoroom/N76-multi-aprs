@@ -147,7 +147,11 @@ class RadioSettings {
   }
 }
 
-/// Beacon / BSS settings block (46 bytes on the wire).
+/// Beacon / signaling settings block.
+///
+/// Newer firmware uses 52 bytes; older firmware used 46.  The block length is
+/// preserved on write because the trailing bytes carry radio-side state that
+/// this app must not clear.
 class RadioBssSettings {
   RadioBssSettings(Uint8List source) : payload = _normalize(source);
 
@@ -157,29 +161,47 @@ class RadioBssSettings {
       RadioBssSettings(Uint8List.fromList(message.data));
 
   static Uint8List _normalize(Uint8List source) {
-    final out = Uint8List(46);
-    final count = source.length < 46 ? source.length : 46;
-    out.setRange(0, count, source);
+    // Keep the exact wire length: older firmware answers with 12/30/46 bytes,
+    // current firmware with 52.  Only pad a wholly empty read so field access
+    // is safe in tests and diagnostics.
+    final out = Uint8List(source.length >= 4 ? source.length : 46);
+    out.setRange(0, source.length, source);
     return out;
   }
 
-  bool get shouldShareLocation => (payload[1] & 0x10) != 0;
+  /// Vendor "Data mode" switch.  This is the APRS/digital-mode enable bit and
+  /// must stay untouched by auto-share handling.
+  bool get dataMode => (payload[1] & 0x10) != 0;
+
   bool get smartBeacon => (payload[2] & 0x08) != 0;
-  bool get pttReleaseSendLocation => (payload[1] & 0x80) != 0;
+
+  /// The signaling screen's "Location" switch (PTT-release send position).
+  bool get sendPosition => (payload[1] & 0x80) != 0;
   bool get allowPositionCheck => (payload[1] & 0x02) != 0;
   int get aprsSsid => (payload[2] & 0xF0) >> 4;
 
-  /// Radio-side auto-share interval in seconds (10 second units).
-  int get locationShareInterval => payload[3] * 10;
+  /// Radio-side automatic location-sharing interval in seconds.
+  ///
+  /// 0 means "Automatically share location" is OFF.  This is the setting the
+  /// app changes, independently of [dataMode].
+  int get locationShareInterval => payload.length > 3 ? payload[3] * 10 : 0;
 
   String get beaconMessage => _decodeText(payload, 20, 18);
   String get aprsCallsign => _decodeText(payload, 40, 6);
   String get aprsSymbol => _decodeText(payload, 38, 2);
 
-  Uint8List toWritePayload({bool? shouldShareLocation, bool? smartBeacon}) {
+  Uint8List toWritePayload({
+    bool? dataMode,
+    int? autoShareIntervalSeconds,
+    bool? smartBeacon,
+  }) {
     final out = Uint8List.fromList(payload);
-    if (shouldShareLocation != null) {
-      out[1] = shouldShareLocation ? (out[1] | 0x10) : (out[1] & ~0x10);
+    if (dataMode != null) {
+      out[1] = dataMode ? (out[1] | 0x10) : (out[1] & ~0x10);
+    }
+    if (autoShareIntervalSeconds != null) {
+      final units = (autoShareIntervalSeconds / 10).round().clamp(0, 255);
+      out[3] = units;
     }
     if (smartBeacon != null) {
       out[2] = smartBeacon ? (out[2] | 0x08) : (out[2] & ~0x08);
@@ -189,11 +211,14 @@ class RadioBssSettings {
 
   String describe() {
     final flags = <String>[
-      if (shouldShareLocation) 'share=ON' else 'share=OFF',
+      dataMode ? 'data=ON' : 'data=OFF',
+      locationShareInterval == 0
+          ? 'share=OFF'
+          : 'share=${locationShareInterval}s',
       if (smartBeacon) 'smart=true',
     ];
     return '${flags.join(' ')} call=${aprsCallsign.trim()} '
-        'interval=${locationShareInterval}s';
+        'location=${sendPosition ? 'ON' : 'OFF'}';
   }
 }
 
@@ -428,7 +453,8 @@ class RadioSnapshot {
     required this.channelA,
     required this.channelB,
     required this.doubleChannel,
-    required this.shouldShareLocation,
+    required this.locationShareIntervalSeconds,
+    required this.dataMode,
     required this.takenAt,
     this.vfoSlotA,
     this.vfoSlotB,
@@ -442,7 +468,12 @@ class RadioSnapshot {
   final int channelA;
   final int channelB;
   final int doubleChannel;
-  final bool shouldShareLocation;
+
+  /// Radio auto-share interval at snapshot time. 0 = OFF.
+  final int locationShareIntervalSeconds;
+
+  /// Data-mode (APRS/digital mode) state at snapshot time.
+  final bool dataMode;
   final DateTime takenAt;
   final Uint8List? vfoSlotA;
   final Uint8List? vfoSlotB;
@@ -456,7 +487,8 @@ class RadioSnapshot {
     'channelA': channelA,
     'channelB': channelB,
     'doubleChannel': doubleChannel,
-    'shouldShareLocation': shouldShareLocation,
+    'locationShareIntervalSeconds': locationShareIntervalSeconds,
+    'dataMode': dataMode,
     'takenAt': takenAt.toIso8601String(),
     'vfoA': vfoSlotA == null ? null : base64Encode(vfoSlotA!),
     'vfoB': vfoSlotB == null ? null : base64Encode(vfoSlotB!),
@@ -467,14 +499,25 @@ class RadioSnapshot {
   factory RadioSnapshot.fromJson(Map<String, dynamic> json) {
     Uint8List? bytes(dynamic value) =>
         value is String && value.isNotEmpty ? base64Decode(value) : null;
+    final bss = bytes(json['bss']) ?? Uint8List(0);
+    // v0.1.0 snapshots stored `shouldShareLocation` (which was actually the
+    // data-mode bit) and no explicit interval.  Derive the real values from
+    // the saved raw block; the interval byte is still there.
+    final interval =
+        json['locationShareIntervalSeconds'] as int? ??
+        (bss.length > 3 ? bss[3] * 10 : 0);
+    final dataMode =
+        json['dataMode'] as bool? ??
+        (bss.length > 1 ? (bss[1] & 0x10) != 0 : true);
     return RadioSnapshot(
       settingsPayload: bytes(json['settings']) ?? Uint8List(0),
-      bssPayload: bytes(json['bss']) ?? Uint8List(0),
+      bssPayload: bss,
       autoShareLocCh: json['autoShareLocCh'] as int? ?? 0,
       channelA: json['channelA'] as int? ?? 0,
       channelB: json['channelB'] as int? ?? 0,
       doubleChannel: json['doubleChannel'] as int? ?? 0,
-      shouldShareLocation: json['shouldShareLocation'] as bool? ?? true,
+      locationShareIntervalSeconds: interval,
+      dataMode: dataMode,
       takenAt:
           DateTime.tryParse(json['takenAt'] as String? ?? '') ?? DateTime.now(),
       vfoSlotA: bytes(json['vfoA']),
@@ -486,7 +529,10 @@ class RadioSnapshot {
 
   String describe() {
     final beacon = autoShareLocCh == 0 ? 'current' : 'channel $autoShareLocCh';
+    final share = locationShareIntervalSeconds == 0
+        ? 'off'
+        : '${locationShareIntervalSeconds}s';
     return 'A=${channelA + 1} B=${channelB + 1} dual=$doubleChannel '
-        'beacon=$beacon share=${shouldShareLocation ? 'on' : 'off'}';
+        'beacon=$beacon data=${dataMode ? 'on' : 'off'} share=$share';
   }
 }

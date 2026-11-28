@@ -10,7 +10,8 @@ class FakeRadioOps implements BeaconRadioOps {
   final List<String> calls = [];
   int triggers = 0;
   RadioSnapshot? restored;
-  bool shareLocation = true;
+  int autoShareInterval = 300;
+  bool dataMode = true;
   bool connected = true;
 
   @override
@@ -26,15 +27,17 @@ class FakeRadioOps implements BeaconRadioOps {
       channelA: 3,
       channelB: 4,
       doubleChannel: 0,
-      shouldShareLocation: true,
+      locationShareIntervalSeconds: 300,
+      dataMode: true,
       takenAt: DateTime.utc(2026, 1, 1),
     );
   }
 
   @override
-  Future<void> setShareLocation(bool enabled) async {
-    calls.add('share:$enabled');
-    shareLocation = enabled;
+  Future<void> disableAutoShare() async {
+    calls.add('auto-share-off');
+    autoShareInterval = 0;
+    dataMode = true;
   }
 
   @override
@@ -135,7 +138,8 @@ void main() {
     expect(only(ops, 'beacon:'), ['beacon:4', 'beacon:12']);
     expect(ops.triggers, 2);
     expect(only(ops, 'vfo:'), isEmpty);
-    expect(ops.shareLocation, isFalse);
+    expect(ops.autoShareInterval, 0);
+    expect(ops.dataMode, isTrue);
 
     await engine.stop();
     expect(ops.calls.any((call) => call.startsWith('restore')), isTrue);
@@ -243,7 +247,8 @@ void main() {
     expect(ops.restored, isNotNull);
     expect(ops.restored!.channelA, 3);
     expect(ops.restored!.channelB, 4);
-    expect(ops.restored!.shouldShareLocation, isTrue);
+    expect(ops.restored!.locationShareIntervalSeconds, 300);
+    expect(ops.restored!.dataMode, isTrue);
     engine.dispose();
   });
 

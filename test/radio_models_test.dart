@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -57,28 +58,48 @@ void main() {
   });
 
   group('RadioBssSettings', () {
-    test('toggles share location without touching APRS data', () {
-      final payload = Uint8List(46);
+    test('disables auto-share but preserves data mode and length', () {
+      final payload = Uint8List(52);
       payload[1] = 0x80 | 0x10 | 0x02;
       payload[2] = 0x38;
       payload[3] = 6; // 60 seconds
+      payload[51] = 0x5A; // trailing vendor state must survive
       payload.setRange(20, 30, 'MY BEACON!'.codeUnits);
       payload.setRange(40, 46, 'N0CALL'.codeUnits);
       final bss = RadioBssSettings(payload);
 
-      expect(bss.shouldShareLocation, isTrue);
+      expect(bss.dataMode, isTrue);
+      expect(bss.sendPosition, isTrue);
       expect(bss.smartBeacon, isTrue);
       expect(bss.locationShareInterval, 60);
       expect(bss.beaconMessage, 'MY BEACON!');
 
       final off = RadioBssSettings(
-        bss.toWritePayload(shouldShareLocation: false),
+        bss.toWritePayload(autoShareIntervalSeconds: 0),
       );
-      expect(off.shouldShareLocation, isFalse);
-      expect(off.pttReleaseSendLocation, isTrue);
+      expect(off.locationShareInterval, 0);
+      expect(off.dataMode, isTrue, reason: 'data mode is a separate setting');
+      expect(off.sendPosition, isTrue);
       expect(off.allowPositionCheck, isTrue);
       expect(off.beaconMessage, 'MY BEACON!');
       expect(off.aprsCallsign, 'N0CALL');
+      expect(off.payload, hasLength(52));
+      expect(off.payload[51], 0x5A);
+    });
+
+    test('can restore data mode and interval without shifting bytes', () {
+      final payload = Uint8List(46);
+      payload[1] = 0x80; // data mode off, location on
+      payload[3] = 0;
+      final bss = RadioBssSettings(payload);
+      final restored = RadioBssSettings(
+        bss.toWritePayload(dataMode: true, autoShareIntervalSeconds: 300),
+      );
+      expect(restored.dataMode, isTrue);
+      expect(restored.sendPosition, isTrue);
+      expect(restored.locationShareInterval, 300);
+      expect(restored.payload, hasLength(46));
+      expect(restored.payload[3], 30);
     });
   });
 
@@ -145,7 +166,8 @@ void main() {
         channelA: 2,
         channelB: 3,
         doubleChannel: 1,
-        shouldShareLocation: false,
+        locationShareIntervalSeconds: 0,
+        dataMode: true,
         takenAt: DateTime.utc(2026, 1, 2, 3, 4, 5),
         vfoSlotA: Uint8List.fromList(List.filled(25, 9)),
         radioId: 'AA:BB',
@@ -156,10 +178,29 @@ void main() {
       expect(decoded.bssPayload, [4, 5]);
       expect(decoded.autoShareLocCh, 7);
       expect(decoded.doubleChannel, 1);
-      expect(decoded.shouldShareLocation, isFalse);
+      expect(decoded.locationShareIntervalSeconds, 0);
+      expect(decoded.dataMode, isTrue);
       expect(decoded.takenAt, snapshot.takenAt);
       expect(decoded.vfoSlotA, hasLength(25));
       expect(decoded.radioId, 'AA:BB');
+    });
+
+    test('migrates a v0.1.0 snapshot from its saved raw BSS block', () {
+      final bss = Uint8List(46);
+      bss[1] = 0x10; // data mode on
+      bss[3] = 30; // 300 s auto-share
+      final decoded = RadioSnapshot.fromJson({
+        'settings': base64Encode(Uint8List(25)),
+        'bss': base64Encode(bss),
+        'autoShareLocCh': 0,
+        'channelA': 0,
+        'channelB': 0,
+        'doubleChannel': 0,
+        'shouldShareLocation': false, // old, incorrect semantic
+        'takenAt': '2026-01-01T00:00:00.000Z',
+      });
+      expect(decoded.dataMode, isTrue);
+      expect(decoded.locationShareIntervalSeconds, 300);
     });
   });
 

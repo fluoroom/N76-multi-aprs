@@ -538,7 +538,7 @@ class AppController extends ChangeNotifier {
         _log('Trying to reconnect to the radio...', source: 'Radio');
         await client.connect(lastDevice!);
         _log('Radio reconnected', source: 'Radio');
-        await _ops?.setShareLocation(false);
+        await _ops?.disableAutoShare();
         await engine?.reapplyPreparation();
         notifyListeners();
       } catch (error) {

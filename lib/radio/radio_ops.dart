@@ -22,7 +22,7 @@ abstract class BeaconRadioOps {
 
   Future<RadioSnapshot> captureSnapshot();
 
-  Future<void> setShareLocation(bool enabled);
+  Future<void> disableAutoShare();
 
   Future<void> setBeaconChannelId(int? channelId);
 
@@ -107,7 +107,8 @@ class RadioOps implements BeaconRadioOps {
       channelA: freshSettings.channelA,
       channelB: freshSettings.channelB,
       doubleChannel: freshSettings.doubleChannel,
-      shouldShareLocation: freshBss.shouldShareLocation,
+      locationShareIntervalSeconds: freshBss.locationShareInterval,
+      dataMode: freshBss.dataMode,
       takenAt: DateTime.now(),
       vfoSlotA: slotA,
       vfoSlotB: slotB,
@@ -116,28 +117,35 @@ class RadioOps implements BeaconRadioOps {
     );
   }
 
-  /// Disables the radio's automatic location sharing.  This does not disable
-  /// manual native beacons.
+  /// Disables automatic location sharing by setting the radio's share
+  /// interval to zero.  Data mode (the radio's APRS/digital mode) is left ON;
+  /// those are separate settings.
   @override
-  Future<void> setShareLocation(bool enabled) async {
+  Future<void> disableAutoShare() async {
     final current = await client.refreshBss();
     if (current == null) {
-      throw RadioException('Could not read beacon settings');
+      throw RadioException('Could not read signaling settings');
     }
-    if (current.shouldShareLocation == enabled) {
-      debugPrint('BSS share location already ${enabled ? 'on' : 'off'}');
+    if (current.locationShareInterval == 0 && current.dataMode) {
+      debugPrint('Auto-share interval already 0; data mode is on');
       return;
     }
     await client.writeBss(
-      RadioBssSettings(current.toWritePayload(shouldShareLocation: enabled)),
+      RadioBssSettings(
+        current.toWritePayload(dataMode: true, autoShareIntervalSeconds: 0),
+      ),
     );
     final confirmed = await client.refreshBss();
-    if (confirmed == null || confirmed.shouldShareLocation != enabled) {
+    if (confirmed == null ||
+        confirmed.locationShareInterval != 0 ||
+        !confirmed.dataMode) {
       throw RadioException(
-        'Radio did not accept share-location=${enabled ? 'on' : 'off'}',
+        'Radio did not accept auto-share=OFF with data mode ON '
+        '(interval=${confirmed?.locationShareInterval}, '
+        'dataMode=${confirmed?.dataMode})',
       );
     }
-    debugPrint('BSS share location set to ${enabled ? 'on' : 'off'}');
+    debugPrint('Auto-share interval set to 0; data mode kept ON');
   }
 
   /// Sets the radio's native APRS beacon channel.  `null` means CURRENT.
@@ -343,11 +351,14 @@ class RadioOps implements BeaconRadioOps {
     await client.writeSettings(RadioSettings(restored));
     await client.refreshSettings();
 
-    if (currentBss.shouldShareLocation != snapshot.shouldShareLocation) {
+    if (currentBss.locationShareInterval !=
+            snapshot.locationShareIntervalSeconds ||
+        currentBss.dataMode != snapshot.dataMode) {
       await client.writeBss(
         RadioBssSettings(
           currentBss.toWritePayload(
-            shouldShareLocation: snapshot.shouldShareLocation,
+            dataMode: snapshot.dataMode,
+            autoShareIntervalSeconds: snapshot.locationShareIntervalSeconds,
           ),
         ),
       );
@@ -386,8 +397,10 @@ class RadioOps implements BeaconRadioOps {
       );
     }
     if (confirmedBss != null &&
-        confirmedBss.shouldShareLocation != snapshot.shouldShareLocation) {
-      throw RadioException('Radio location-sharing setting did not restore');
+        (confirmedBss.locationShareInterval !=
+                snapshot.locationShareIntervalSeconds ||
+            confirmedBss.dataMode != snapshot.dataMode)) {
+      throw RadioException('Radio signaling settings did not restore');
     }
   }
 }

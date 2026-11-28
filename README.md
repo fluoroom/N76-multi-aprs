@@ -25,8 +25,10 @@ in order:
 4. Trigger the radio-native APRS position beacon (`DO_PROG_FUNC sendLocation`).
 5. Hold for the APRS transmission, then move to the next target.
 
-With share-location **OFF**, the radio does not auto-beacon, but manual
-`sendLocation` triggers still work. That is the core of every mode.
+The app disables **automatic location sharing** by setting the radio's share
+interval to **0**. The radio's **Data mode (APRS/digital mode) stays ON**; those
+are separate settings. Manual `sendLocation` triggers still work. That is the
+core of every mode.
 
 ## The four modes
 
@@ -58,11 +60,13 @@ Before changing anything, the app snapshots:
 
 - beacon channel (`autoShareLocCh`),
 - VFO A / VFO B channel ids and dual-watch selection,
-- automatic location-sharing flag (BSS),
+- automatic location-sharing interval and Data mode (BSS),
 - hidden VFO slots 252/253 if they are used for manual frequencies.
 
 On **Stop** it restores only those fields, leaving APRS data and unrelated
-settings alone. An option disables restore. Snapshots survive a crash and can be
+settings alone. Data mode is enabled for the session and restored to its
+previous state afterwards; the auto-share interval is restored to its captured
+value. An option disables restore. Snapshots survive a crash and can be
 restored from the home banner or the radio screen after reconnecting.
 
 ## Requirements
@@ -81,11 +85,11 @@ restored from the home banner or the radio screen after reconnecting.
 ### Android
 
 Download the APK from the
-[latest release](https://github.com/fluoroom/N76-multi-aprs/releases/tag/v0.1.0)
+[latest release](https://github.com/fluoroom/N76-multi-aprs/releases/tag/v0.1.1)
 or from **Actions → Build → Artifacts**, then:
 
 ```bash
-adb install -r n76-multi-aprs-v0.1.0.apk
+adb install -r n76-multi-aprs-v0.1.1.apk
 ```
 
 The CI APK is release-built but signed with the debug key so it can be
@@ -151,8 +155,8 @@ location and notifications.
 - **release** — attaches both artifacts to the GitHub Release for the tag.
 
 ```bash
-git tag v0.1.0
-git push origin v0.1.0
+git tag v0.1.1
+git push origin v0.1.1
 ```
 
 ## Protocol

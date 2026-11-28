@@ -33,19 +33,20 @@ Settings read: A=… B=… dual=… beacon=…
 Loaded N configured channel records
 ```
 
-## 2. Share-location OFF
+## 2. Auto-share interval OFF, Data mode still ON
 
-1. On the radio, note Settings → APRS → Share Location (or the Digital Mode
-   menu) before starting.
+1. On the radio, note **Settings → Signaling / APRS → Data mode** and
+   **Automatically share location** before starting.
 2. Start a session with one target, interval 60 s.
 3. Watch the radio for at least 3–4 minutes.
 
-**Expected:** the share-location setting changes to OFF, and the radio does not
-auto-beacon on its own timer. Only the app-triggered beacons appear.
+**Expected:** Data mode remains **ON**, the automatic share interval becomes
+**0 / OFF**, and the radio does not auto-beacon on its own timer. Only the
+app-triggered beacons appear.
 
-**If the radio still auto-beacons:** this is the most important failure. Stop
-and report whether the setting visually changed and whether beacons correlate
-with the app's cycle.
+**If Data mode turns off:** stop and report. 0.1.1 must never clear that bit.
+**If the radio still auto-beacons:** report whether the share interval visibly
+changed and whether beacons correlate with the app's cycle.
 
 ## 3. One native beacon
 
@@ -122,7 +123,8 @@ target.
    - beacon channel (`CURRENT` or CH n),
    - VFO A/B channel numbers,
    - dual-watch state,
-   - share-location state.
+   - Data mode state,
+   - automatic share interval.
 2. Start a session, let one cycle run.
 3. Tap **STOP**.
 
@@ -158,7 +160,8 @@ the phone vendor/model — OEM task killers are the usual cause.
 - Turn the radio off mid-session, wait 30 s, turn it on.
 
 **Expected:** the app logs the disconnect and retries every 5 s. After the radio
-reconnects, the next cycle continues and share-location is set to OFF again.
+reconnects, the next cycle continues; Data mode is kept ON and the share
+interval is set to 0 again.
 
 - Walk out of Bluetooth range and back.
 
@@ -173,6 +176,7 @@ For each failure:
 3. Mode + target list + interval.
 4. The in-app log (Log → Share), especially the `TX`/`RX` hex lines if verbose
    logging was on.
-5. What the radio screen showed (channel, share-location, VFO A/B, TX LED).
+5. What the radio screen showed (channel, Data mode, share interval, VFO A/B,
+   TX LED).
 
 Open issues and assumptions are tracked in [`../questions.md`](../questions.md).

@@ -146,7 +146,7 @@ class SettingsPage extends StatelessWidget {
                         ),
                       ),
                       subtitle: const Text(
-                        'Beacon channel, VFO A/B, dual-watch and share-location flag',
+                        'Beacon channel, VFO A/B, dual-watch, data mode and auto-share interval',
                         style: TextStyle(fontSize: 11),
                       ),
                       value: config.restoreOnStop,

@@ -279,7 +279,7 @@ class _HeroCard extends StatelessWidget {
           if (connected) ...[
             const SizedBox(height: 14),
             Wrap(
-              spacing: 20,
+              spacing: 18,
               runSpacing: 10,
               children: [
                 MiniStat(
@@ -295,14 +295,22 @@ class _HeroCard extends StatelessWidget {
                   icon: Icons.radio,
                 ),
                 MiniStat(
-                  label: 'SHARE',
-                  value: (controller.bss?.shouldShareLocation ?? false)
-                      ? 'ON'
-                      : 'OFF',
+                  label: 'DATA MODE',
+                  value: (controller.bss?.dataMode ?? false) ? 'ON' : 'OFF',
+                  icon: Icons.settings_input_antenna,
+                  color: (controller.bss?.dataMode ?? false) ? kAccent : kAmber,
+                ),
+                MiniStat(
+                  label: 'AUTO SHARE',
+                  value: controller.bss == null
+                      ? '—'
+                      : controller.bss!.locationShareInterval == 0
+                      ? 'OFF'
+                      : '${controller.bss!.locationShareInterval}s',
                   icon: Icons.share_location,
-                  color: (controller.bss?.shouldShareLocation ?? false)
-                      ? kAmber
-                      : kAccent,
+                  color: (controller.bss?.locationShareInterval ?? 1) == 0
+                      ? kAccent
+                      : kAmber,
                 ),
               ],
             ),
@@ -1105,7 +1113,7 @@ class _SnapshotBanner extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   'From ${DateFormat('MMM d, HH:mm').format(snapshot.takenAt)}. '
-                  'Restore the pre-session channel, VFO and share-location settings.',
+                  'Restore the pre-session channel, VFO, data-mode and auto-share settings.',
                   style: const TextStyle(
                     color: Color(0xFFC7B184),
                     fontSize: 11,

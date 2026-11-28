@@ -129,8 +129,16 @@ class _ConnectionCard extends StatelessWidget {
                   : 'CH ${controller.settings!.beaconChannelId! + 1}',
             ),
             KeyValueRow(
-              'Share location',
-              (controller.bss?.shouldShareLocation ?? false) ? 'ON' : 'OFF',
+              'Data mode',
+              (controller.bss?.dataMode ?? false) ? 'ON' : 'OFF',
+            ),
+            KeyValueRow(
+              'Auto share',
+              controller.bss == null
+                  ? '—'
+                  : controller.bss!.locationShareInterval == 0
+                  ? 'OFF'
+                  : 'every ${controller.bss!.locationShareInterval}s',
             ),
           ] else
             const Text(
@@ -487,7 +495,7 @@ class _SnapshotsCard extends StatelessWidget {
     return SectionCard(
       title: 'Configuration restore',
       subtitle:
-          'The app snapshots the beacon channel, VFO channels and share-location '
+          'The app snapshots the beacon channel, VFO channels, data mode and auto-share '
           'flag before changing anything.',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

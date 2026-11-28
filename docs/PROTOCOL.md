@@ -66,7 +66,7 @@ manufacturer web app. Replies are parsed as a complete notification; a GAIA
 | 14 | 0x000E | `WRITE_RF_CH` | manual-frequency VFO slots |
 | 20 | 0x0014 | `GET_HT_STATUS` | selected VFO, TX, current channel |
 | 32 | 0x0020 | `SET_POSITION` | phone GPS fix |
-| 33 | 0x0021 | `READ_BSS_SETTINGS` | beacon/share-location block |
+| 33 | 0x0021 | `READ_BSS_SETTINGS` | signaling/data-mode block |
 | 34 | 0x0022 | `WRITE_BSS_SETTINGS` | turn auto share off/on |
 | 66 | 0x0042 | `DO_PROG_FUNC` | `sendLocation` manual beacon |
 | 76 | 0x004C | `GET_POSITION` | radio position (diagnostics) |
@@ -92,29 +92,35 @@ with fields patched. This app preserves every other byte.
 Channel ids are 8-bit and zero-based on the wire, one-based on the radio
 display. `autoShareLocCh = channelId + 1`; `0` means “CURRENT channel”.
 
-## 4. BSS / beacon block (`READ/WRITE_BSS_SETTINGS`, 46 bytes)
+## 4. BSS / signaling block (`READ/WRITE_BSS_SETTINGS`, 12/30/46/52 bytes)
 
 | Offset | Field |
 | ---: | --- |
 | 0 | max forward times (high nibble), TTL (low nibble) |
-| 1 bit 7 | send location on PTT release |
+| 1 bit 7 | `sendPosition` / vendor “Location” switch |
 | 1 bit 6 | send ID info on PTT release |
 | 1 bit 5 | send BSS user id on PTT release |
-| 1 bit 4 | **shouldShareLocation** |
+| 1 bit 4 | **dataMode** — vendor “Data mode” (APRS/digital mode) |
 | 1 bit 3 | send power/voltage |
 | 1 bit 2 | packet format |
 | 1 bit 1 | allow position check |
 | 2 high nibble | APRS SSID |
 | 2 bit 3 | smart beacon |
-| 3 | location share interval × 10 s |
+| 3 | **automatic location-sharing interval × 10 s; 0 = OFF** |
 | 4–7 | BSS user id (little-endian) |
 | 8–19 | PTT-release ID info (12 bytes) |
 | 20–37 | beacon comment (18 bytes) |
 | 38–39 | APRS symbol (2 bytes) |
 | 40–45 | APRS callsign (6 bytes) |
 
-The app only changes `shouldShareLocation` (off at session start, restored at
-stop). Callsign, comment, symbol, path and interval stay untouched.
+Current firmware uses 52 bytes for this block; older firmware answered with
+12/30/46. The app preserves the exact reply length on write, because the bytes
+after the callsign carry vendor state that must not be cleared.
+
+The app changes only the **share interval** (byte 3 → 0) and ensures
+**Data mode** (bit 4 of byte 1) is ON for the session. It never clears Data mode
+and never changes the vendor “Location” switch. Both values are restored at
+stop. Callsign, comment, symbol, path and packet settings stay untouched.
 
 ## 5. Position (`SET_POSITION`, 18 bytes)
 
@@ -184,7 +190,7 @@ Registered with `[0,0,0,type]`:
 ### Native
 
 1. Snapshot settings/BSS.
-2. `BSS.shouldShareLocation = false`.
+2. Auto-share interval = 0, Data mode = ON.
 3. For each target: `WRITE_SETTINGS(autoShareLocCh = id+1)` → settle → optional
    `SET_POSITION` → `DO_PROG_FUNC(19)` → hold.
 4. Do not touch VFOs.
@@ -223,17 +229,17 @@ The app does **not** write a raw saved block back wholesale. It re-reads the
 current settings and BSS, then patches only the fields it owns:
 
 - `autoShareLocCh`, `channelA`, `channelB`, `doubleChannel`;
-- `shouldShareLocation`;
+- the automatic location-sharing interval and Data mode;
 - slots 252/253 when they were overwritten for manual frequencies.
 
 This avoids clobbering APRS data edited in the radio during a session. In
 **native** mode the app never touches the VFOs, so it restores only the beacon
-channel and the share-location flag; restoring stale VFO values would undo
+channel, Data mode and share interval; restoring stale VFO values would undo
 channels the operator changed while the session was running.
 
 ## 11. Risks and open points
 
-1. **NVRAM wear.** `WRITE_SETTINGS` may commit to flash. A 60 s interval with
+1. **NVRAM wear.** `WRITE_SETTINGS` and `WRITE_BSS_SETTINGS` may commit to flash. A 60 s interval with
    several targets writes the settings block repeatedly. The app does not send
    `STORE_SETTINGS`; if the firmware auto-commits, wear is a long-term concern.
    Confirm behavior before unattended use.

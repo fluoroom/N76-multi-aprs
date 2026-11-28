@@ -130,6 +130,13 @@ class RadioClient {
   Future<RadioSettings?> refreshSettings() async {
     final reply = await request(RadioOpcode.readSettings);
     if (reply == null || !reply.ok) return settings;
+    if (reply.data.length < 17) {
+      _log(
+        'Ignoring short settings reply (${reply.data.length} bytes)',
+        level: RadioLogLevel.warning,
+      );
+      return settings;
+    }
     settings = RadioSettings.fromMessage(reply);
     _log('Settings read: ${settings!.describe()}', level: RadioLogLevel.debug);
     return settings;
@@ -138,6 +145,13 @@ class RadioClient {
   Future<RadioBssSettings?> refreshBss() async {
     final reply = await request(RadioOpcode.readBssSettings);
     if (reply == null || !reply.ok) return bssSettings;
+    if (reply.data.length < 12) {
+      _log(
+        'Ignoring short signaling reply (${reply.data.length} bytes)',
+        level: RadioLogLevel.warning,
+      );
+      return bssSettings;
+    }
     bssSettings = RadioBssSettings.fromMessage(reply);
     _log(
       'Beacon settings: ${bssSettings!.describe()}',

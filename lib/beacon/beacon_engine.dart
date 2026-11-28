@@ -255,7 +255,7 @@ class BeaconEngine {
 
   Future<void> _prepare(BeaconJob job) async {
     _set(message: 'Disabling automatic location sharing');
-    await ops.setShareLocation(false);
+    await ops.disableAutoShare();
 
     switch (job.mode) {
       case BeaconMode.native:
