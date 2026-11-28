@@ -83,9 +83,15 @@ class AppController extends ChangeNotifier {
   StreamSubscription<TransportState>? _transportStateSubscription;
   bool _disposed = false;
   bool _userDisconnected = false;
+  bool _refreshingChannels = false;
+  int _sessionGeneration = 0;
 
   bool get isConnected => radio?.isConnected ?? false;
+  bool get radioReady => isConnected && !connecting;
   bool get isBeaconing => engine?.isRunning ?? false;
+
+  /// True while a beacon session is starting, running or stopping.
+  bool get sessionBusy => isBeaconing || busyStarting || busyStopping;
   BeaconStatus get beaconStatus => engine?.status.value ?? const BeaconStatus();
   RadioDevice? get connectedDevice => radio?.connectedDevice;
   RadioDevInfo? get devInfo => radio?.devInfo;
@@ -97,24 +103,31 @@ class AppController extends ChangeNotifier {
   Position? get lastFix => location.lastPosition.value;
 
   Future<void> init() async {
-    config = await store.loadConfig();
-    preferredLink = defaultTargetPlatform == TargetPlatform.iOS
-        ? RadioLink.ble
-        : radioLinkFromString(config.lastRadioLink);
-    pendingSnapshot = await store.loadSnapshot();
-    location.lastPosition.addListener(_onLocationChanged);
-    location.lastPosition.addListener(_onLocationUi);
-    location.lastError.addListener(_onLocationUi);
-    initialized = true;
-    notifyListeners();
+    try {
+      config = await store.loadConfig();
+      preferredLink = defaultTargetPlatform == TargetPlatform.iOS
+          ? RadioLink.ble
+          : radioLinkFromString(config.lastRadioLink);
+      pendingSnapshot = await store.loadSnapshot();
+      location.lastPosition.addListener(_onLocationChanged);
+      location.lastPosition.addListener(_onLocationUi);
+      location.lastError.addListener(_onLocationUi);
+      initialized = true;
+      if (!_disposed) notifyListeners();
 
-    unawaited(_startLocationIfPermitted());
-    if (config.autoConnect && config.lastRadioId != null) {
-      unawaited(_tryAutoConnect());
+      unawaited(_startLocationIfPermitted());
+      if (config.autoConnect && config.lastRadioId != null) {
+        unawaited(_tryAutoConnect());
+      }
+    } catch (error) {
+      initialized = true;
+      _log('Initialization failed: $error', isError: true, source: 'App');
+      if (!_disposed) notifyListeners();
     }
   }
 
   Future<void> _startLocationIfPermitted() async {
+    if (!config.usePhoneGps) return;
     final granted = await location.ensurePermission(request: false);
     if (!granted) return;
     // Only fetch a fix for the home screen here.  The continuous stream starts
@@ -149,7 +162,7 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> scan() async {
-    if (scanning) return;
+    if (scanning || connecting || sessionBusy) return;
     scanning = true;
     connectionError = null;
     notifyListeners();
@@ -159,7 +172,7 @@ class AppController extends ChangeNotifier {
         connectionError = permission.message;
         return;
       }
-      final transport = _ensureTransport(preferredLink);
+      final transport = await _ensureTransport(preferredLink);
       final found = await transport.scan(timeout: const Duration(seconds: 8));
       devices = found
           .where(
@@ -178,14 +191,19 @@ class AppController extends ChangeNotifier {
       _log('$error', isError: true, source: 'Bluetooth');
     } finally {
       scanning = false;
-      notifyListeners();
+      if (!_disposed) notifyListeners();
     }
   }
 
-  RadioTransport _ensureTransport(RadioLink link) {
+  Future<RadioTransport> _ensureTransport(RadioLink link) async {
     if (_transport != null && _transport!.link == link) return _transport!;
-    if (_transport != null) unawaited(_transport!.disconnect());
-    _transportStateSubscription?.cancel();
+    final old = _transport;
+    _transport = null;
+    await _transportStateSubscription?.cancel();
+    _transportStateSubscription = null;
+    // Await the old EventChannel cancel before listening on the new transport;
+    // otherwise a delayed onCancel can clear the new native event sink.
+    await old?.dispose();
     _transport = link == RadioLink.ble
         ? BleRadioTransport()
         : ClassicRadioTransport();
@@ -197,24 +215,29 @@ class AppController extends ChangeNotifier {
 
   Future<void> connect(RadioDevice device, {bool auto = false}) async {
     if (connecting) return;
-    if (isBeaconing) {
+    if (sessionBusy) {
       throw RadioException('Stop the beacon engine before switching radios');
     }
     connecting = true;
     connectionError = null;
+    channels = [];
+    channelProgress = 0;
+    channelProgressLabel = '';
     _userDisconnected = false;
-    notifyListeners();
+    if (!_disposed) notifyListeners();
 
     try {
       if (!auto) {
-        final permission = await permissions.ensureRunPermissions();
+        final permission = await permissions.ensureRunPermissions(
+          requireLocation: false,
+        );
         if (!permission.granted) {
           throw RadioException(permission.message);
         }
       }
       _radioLogSubscription?.cancel();
       await radio?.dispose();
-      final transport = _ensureTransport(device.link);
+      final transport = await _ensureTransport(device.link);
       final client = RadioClient(transport);
       radio = client;
       _ops = RadioOps(client);
@@ -227,6 +250,7 @@ class AppController extends ChangeNotifier {
       await client.connect(
         device,
         channelProgress: (done, total) {
+          if (_disposed) return;
           channelProgress = total == 0 ? 0 : done / total;
           channelProgressLabel = 'Reading channels $done/$total';
           notifyListeners();
@@ -256,6 +280,8 @@ class AppController extends ChangeNotifier {
       notifyListeners();
     } catch (error) {
       connectionError = '$error';
+      channels = [];
+      channelProgress = 0;
       _log('Connection failed: $error', isError: true, source: 'Radio');
       await radio?.dispose();
       radio = null;
@@ -264,22 +290,31 @@ class AppController extends ChangeNotifier {
     } finally {
       connecting = false;
       channelProgressLabel = '';
-      notifyListeners();
+      if (!_disposed) notifyListeners();
     }
   }
 
   Future<void> disconnect() async {
+    if (busyStarting || busyStopping || connecting) return;
     _userDisconnected = true;
+    _sessionGeneration++;
     _cancelReconnect();
     if (isBeaconing) {
       await stopBeaconing();
     }
-    await radio?.disconnect();
-    await _transport?.disconnect();
+    await radio?.dispose();
     radio = null;
     _ops = null;
+    final transport = _transport;
+    _transport = null;
+    await _transportStateSubscription?.cancel();
+    _transportStateSubscription = null;
+    await transport?.dispose();
     lastDevice = null;
-    notifyListeners();
+    channels = [];
+    channelProgress = 0;
+    channelProgressLabel = '';
+    if (!_disposed) notifyListeners();
   }
 
   Future<void> pairDevice(RadioDevice device) async {
@@ -298,14 +333,17 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> refreshChannels() async {
+    if (_refreshingChannels || connecting || sessionBusy) return;
     final client = radio;
     if (client == null || !client.isConnected) return;
+    _refreshingChannels = true;
     channelProgress = 0;
     channelProgressLabel = 'Refreshing channels...';
     notifyListeners();
     try {
       await client.loadChannels(
         onProgress: (done, total) {
+          if (_disposed) return;
           channelProgress = total == 0 ? 0 : done / total;
           channelProgressLabel = 'Reading channels $done/$total';
           notifyListeners();
@@ -313,24 +351,37 @@ class AppController extends ChangeNotifier {
       );
       channels = client.channels.whereType<RadioChannel>().toList();
       _log('Refreshed ${channels.length} configured channels', source: 'Radio');
+    } catch (error) {
+      _log('Channel refresh failed: $error', isError: true, source: 'Radio');
     } finally {
+      _refreshingChannels = false;
       channelProgressLabel = '';
-      notifyListeners();
+      if (!_disposed) notifyListeners();
     }
   }
 
   Future<void> refreshStatus() async {
     final client = radio;
     if (client == null || !client.isConnected) return;
-    await client.refreshSettings();
-    await client.refreshBss();
-    await client.refreshHtStatus();
-    await client.refreshBattery();
-    notifyListeners();
+    try {
+      await client.refreshSettings();
+      await client.refreshBss();
+      await client.refreshHtStatus();
+      await client.refreshBattery();
+    } catch (error) {
+      _log('Status refresh failed: $error', isError: true, source: 'Radio');
+    } finally {
+      if (!_disposed) notifyListeners();
+    }
   }
 
   Future<String?> startBeaconing() async {
-    if (busyStarting || isBeaconing) return null;
+    if (_reconnecting) return 'Wait for the radio reconnect to finish';
+    if (sessionBusy) return null;
+    if (pendingSnapshot != null) {
+      return 'A saved radio snapshot is pending. Restore or discard it first.';
+    }
+    if (connecting) return 'Wait for the radio connection to finish';
     if (!isConnected || radio == null || _ops == null) {
       return 'Connect to the radio first';
     }
@@ -338,19 +389,50 @@ class AppController extends ChangeNotifier {
     if (validation != null) return validation;
 
     busyStarting = true;
+    final generation = ++_sessionGeneration;
     notifyListeners();
     try {
-      final permission = await permissions.ensureRunPermissions();
+      final permission = await permissions.ensureRunPermissions(
+        requireLocation: config.usePhoneGps,
+      );
       if (!permission.granted) return permission.message;
+      if (!_startStillValid(generation)) return 'Start cancelled';
+
+      // Start the foreground service before GPS and radio writes so a
+      // background restriction cannot leave a half-configured radio behind.
+      final foregroundStarted = await foreground.start(
+        text: 'Preparing radio...',
+        location: config.usePhoneGps,
+      );
+      if (!foregroundStarted) {
+        throw RadioException('Could not start the foreground service');
+      }
+      if (!_startStillValid(generation)) {
+        await foreground.stop();
+        await location.stop();
+        return 'Start cancelled';
+      }
 
       if (config.usePhoneGps) {
         final granted = await location.ensurePermission();
         if (!granted) {
-          return location.lastError.value ??
-              'Location permission is required for phone GPS';
+          throw RadioException(
+            location.lastError.value ??
+                'Location permission is required for phone GPS',
+          );
         }
         await location.currentPosition();
+        if (!_startStillValid(generation)) {
+          await foreground.stop();
+          await location.stop();
+          return 'Start cancelled';
+        }
         await location.start();
+        if (!_startStillValid(generation)) {
+          await foreground.stop();
+          await location.stop();
+          return 'Start cancelled';
+        }
       }
 
       final beaconEngine = BeaconEngine(
@@ -362,7 +444,7 @@ class AppController extends ChangeNotifier {
           unawaited(store.saveSnapshot(snapshot));
         },
         positionProvider: () {
-          final fix = location.lastPosition.value;
+          final fix = location.freshFix();
           if (fix == null) return null;
           return LocationService.toRadioPosition(fix);
         },
@@ -371,7 +453,14 @@ class AppController extends ChangeNotifier {
       beaconEngine.status.addListener(_onBeaconStatus);
 
       await beaconEngine.start(config.toJob());
-      await foreground.start(text: 'Preparing radio...');
+      if (!_startStillValid(generation)) {
+        await beaconEngine.stop();
+        beaconEngine.status.removeListener(_onBeaconStatus);
+        if (identical(engine, beaconEngine)) engine = null;
+        await foreground.stop();
+        await location.stop();
+        return 'Start cancelled';
+      }
       _log('Multi-beacon started (${config.mode.label})', source: 'Beacon');
       return null;
     } catch (error) {
@@ -384,9 +473,12 @@ class AppController extends ChangeNotifier {
       return '$error';
     } finally {
       busyStarting = false;
-      notifyListeners();
+      if (!_disposed) notifyListeners();
     }
   }
+
+  bool _startStillValid(int generation) =>
+      !_disposed && generation == _sessionGeneration;
 
   String? _validateJob() {
     if (config.targets.isEmpty) return 'Add at least one beacon target';
@@ -414,8 +506,20 @@ class AppController extends ChangeNotifier {
 
   Future<void> stopBeaconing() async {
     if (busyStopping) return;
+    if (busyStarting) {
+      // Let the start pipeline unwind at its next await and run its cleanup.
+      _sessionGeneration++;
+      _log('Cancelling beacon start', source: 'Session');
+      return;
+    }
+    _sessionGeneration++;
     busyStopping = true;
     notifyListeners();
+    // Do not restore underneath a reconnect that is still writing radio state.
+    final reconnectDeadline = DateTime.now().add(const Duration(seconds: 30));
+    while (_reconnecting && DateTime.now().isBefore(reconnectDeadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
     try {
       final beaconEngine = engine;
       if (beaconEngine != null) {
@@ -443,19 +547,37 @@ class AppController extends ChangeNotifier {
 
   Future<void> runCycleNow() async {
     await engine?.runCycleNow();
-    notifyListeners();
+    if (!_disposed) notifyListeners();
+  }
+
+  Future<void> discardPendingSnapshot() async {
+    if (pendingSnapshot == null) return;
+    pendingSnapshot = null;
+    await store.saveSnapshot(null);
+    _log('Discarded saved radio snapshot', source: 'Recovery');
+    if (!_disposed) notifyListeners();
   }
 
   Future<String?> restorePendingSnapshot() async {
+    if (sessionBusy || connecting) {
+      return 'Wait for the radio to be ready before restoring';
+    }
     final snapshot = pendingSnapshot;
     if (snapshot == null) return 'No saved snapshot to restore';
     if (!isConnected || _ops == null) return 'Connect to the radio first';
+    final currentRadio = radio?.connectedDevice;
+    if (snapshot.radioId != null &&
+        currentRadio?.id != null &&
+        snapshot.radioId != currentRadio!.id) {
+      return 'That snapshot belongs to ${snapshot.radioName ?? snapshot.radioId}, '
+          'not ${currentRadio.name}. Connect the original radio or discard it.';
+    }
     try {
       await _ops!.restoreSnapshot(snapshot);
       pendingSnapshot = null;
       await store.saveSnapshot(null);
       _log('Restored radio configuration from snapshot', source: 'Recovery');
-      notifyListeners();
+      if (!_disposed) notifyListeners();
       return null;
     } catch (error) {
       _log(
@@ -467,19 +589,28 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  Future<void> testBeacon() async {
-    if (!isConnected || _ops == null) return;
-    final permission = await permissions.ensureRunPermissions();
+  Future<String?> testBeacon() async {
+    if (sessionBusy || connecting) return 'Wait for the radio to be ready';
+    if (!isConnected || _ops == null) return 'Connect to the radio first';
+    final permission = await permissions.ensureRunPermissions(
+      requireLocation: config.usePhoneGps,
+    );
     if (!permission.granted) {
       _log(permission.message, isError: true);
-      return;
+      return permission.message;
     }
-    final fix = location.lastPosition.value;
-    if (config.usePhoneGps && fix != null) {
-      await _ops!.sendPosition(LocationService.toRadioPosition(fix));
+    try {
+      final fix = location.freshFix();
+      if (config.usePhoneGps && fix != null) {
+        await _ops!.sendPosition(LocationService.toRadioPosition(fix));
+      }
+      await _ops!.triggerBeacon();
+      _log('Manual native beacon trigger sent', source: 'Beacon');
+      return null;
+    } catch (error) {
+      _log('Manual beacon failed: $error', isError: true, source: 'Beacon');
+      return '$error';
     }
-    await _ops!.triggerBeacon();
-    _log('Manual native beacon trigger sent', source: 'Beacon');
   }
 
   void _onBeaconStatus() {
@@ -513,6 +644,7 @@ class AppController extends ChangeNotifier {
     if (_disposed) return;
     if (state == TransportState.disconnected &&
         isBeaconing &&
+        config.autoConnect &&
         !_userDisconnected &&
         lastDevice != null) {
       _scheduleReconnect();
@@ -521,30 +653,64 @@ class AppController extends ChangeNotifier {
   }
 
   void _scheduleReconnect() {
+    if (!config.autoConnect) return;
     if (_reconnecting || _reconnectTimer != null) return;
     _reconnectTimer = Timer.periodic(const Duration(seconds: 5), (timer) async {
       if (!isBeaconing || lastDevice == null || _userDisconnected) {
         _cancelReconnect();
         return;
       }
-      if (connecting || isConnected) return;
-      final client = radio;
-      if (client == null) {
+      if (!config.autoConnect) {
+        // Do not strand a suspended engine just because the user turned the
+        // reconnect preference off mid-dropout.
+        engine?.resume();
         _cancelReconnect();
         return;
       }
+      if (isConnected) {
+        engine?.resume();
+        return;
+      }
+      if (_reconnecting || connecting) return;
+      final client = radio;
+      final beaconEngine = engine;
+      if (client == null || beaconEngine == null) {
+        _cancelReconnect();
+        return;
+      }
+      final generation = _sessionGeneration;
       _reconnecting = true;
+      // Prevent the scheduler from starting a cycle while RadioClient is still
+      // reopening the socket and re-reading the radio state.
+      beaconEngine.suspend();
       try {
         _log('Trying to reconnect to the radio...', source: 'Radio');
         await client.connect(lastDevice!);
-        _log('Radio reconnected', source: 'Radio');
+        if (_disposed ||
+            generation != _sessionGeneration ||
+            _userDisconnected ||
+            !isBeaconing ||
+            !identical(engine, beaconEngine)) {
+          return;
+        }
+        channels = client.channels.whereType<RadioChannel>().toList();
         await _ops?.disableAutoShare();
-        await engine?.reapplyPreparation();
+        if (_disposed || generation != _sessionGeneration || !isBeaconing) {
+          return;
+        }
+        await beaconEngine.reapplyPreparation();
+        _log('Radio reconnected', source: 'Radio');
         notifyListeners();
       } catch (error) {
         _log('Reconnect failed: $error', isError: true, source: 'Radio');
       } finally {
         _reconnecting = false;
+        // Resume once the GATT/RFCOMM link is actually up, even if one of the
+        // follow-up configuration writes failed; otherwise the engine would
+        // stay silently suspended forever.
+        if (client.isConnected && identical(engine, beaconEngine)) {
+          beaconEngine.resume();
+        }
       }
     });
   }
@@ -560,8 +726,10 @@ class AppController extends ChangeNotifier {
   }
 
   void _onLocationChanged() {
-    if (!isBeaconing || !config.usePhoneGps || !isConnected) return;
-    final fix = location.lastPosition.value;
+    if (_disposed || !isBeaconing || !config.usePhoneGps || !isConnected) {
+      return;
+    }
+    final fix = location.freshFix();
     if (fix == null) return;
     final now = DateTime.now();
     if (_lastPositionSentAt != null &&
@@ -577,12 +745,14 @@ class AppController extends ChangeNotifier {
   }
 
   void setMode(BeaconMode mode) {
+    if (sessionBusy) return;
     config = config.copyWith(mode: mode);
     unawaited(store.saveConfig(config));
     notifyListeners();
   }
 
   void setTargets(List<BeaconTarget> targets) {
+    if (sessionBusy) return;
     final monitors = config.monitorChannels
         .where((monitor) => targets.contains(monitor))
         .toList();
@@ -615,6 +785,7 @@ class AppController extends ChangeNotifier {
   }
 
   void setMonitorChannels(List<BeaconTarget> monitors) {
+    if (sessionBusy) return;
     config = config.copyWith(
       monitorChannels: List.unmodifiable(monitors.take(2).toList()),
     );
@@ -664,6 +835,7 @@ class AppController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _sessionGeneration++;
     _cancelReconnect();
     location.lastPosition.removeListener(_onLocationChanged);
     location.lastPosition.removeListener(_onLocationUi);
@@ -671,10 +843,24 @@ class AppController extends ChangeNotifier {
     _radioLogSubscription?.cancel();
     _transportStateSubscription?.cancel();
     engine?.status.removeListener(_onBeaconStatus);
-    unawaited(engine?.stop());
-    unawaited(radio?.dispose());
-    location.dispose();
+    // Restore the radio before tearing the link down, then release the GPS.
+    unawaited(_disposeAsync());
     super.dispose();
+  }
+
+  Future<void> _disposeAsync() async {
+    try {
+      await engine?.stop();
+    } catch (_) {
+      // Best effort during process teardown.
+    }
+    await foreground.stop();
+    await radio?.dispose();
+    final transport = _transport;
+    _transport = null;
+    await _transportStateSubscription?.cancel();
+    await transport?.dispose();
+    await location.dispose();
   }
 }
 

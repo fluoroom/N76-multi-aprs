@@ -72,6 +72,9 @@ abstract class RadioTransport {
   Future<void> disconnect();
 
   Future<void> send(Uint8List frame);
+
+  /// Releases platform streams/sockets.  Safe to call after disconnect().
+  Future<void> dispose();
 }
 
 bool looksLikeN76(String name) {

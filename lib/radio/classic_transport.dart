@@ -30,7 +30,6 @@ class ClassicRadioTransport implements RadioTransport {
   TransportState _state = TransportState.disconnected;
   RadioDevice? _device;
   Completer<void>? _connectCompleter;
-  bool _scanning = false;
 
   @override
   RadioLink get link => RadioLink.classic;
@@ -52,7 +51,6 @@ class ClassicRadioTransport implements RadioTransport {
     Duration timeout = const Duration(seconds: 8),
   }) async {
     _scanResults.clear();
-    _scanning = true;
 
     // Bonded devices are the most reliable place to find the radio; the N76
     // must be paired in Android settings before RFCOMM connects.
@@ -64,14 +62,12 @@ class ClassicRadioTransport implements RadioTransport {
         if (entry is Map) _addScanDevice(Map<String, dynamic>.from(entry));
       }
     } on PlatformException catch (error) {
-      _scanning = false;
       throw RadioTransportException(error.message ?? error.code);
     }
 
     try {
       await _methods.invokeMethod<void>('startDiscovery');
     } on PlatformException catch (error) {
-      _scanning = false;
       throw RadioTransportException(error.message ?? error.code);
     }
 
@@ -81,7 +77,6 @@ class ClassicRadioTransport implements RadioTransport {
     } catch (_) {
       // Discovery may already have finished.
     }
-    _scanning = false;
 
     final devices = _scanResults.values.toList()
       ..sort((a, b) {
@@ -106,14 +101,10 @@ class ClassicRadioTransport implements RadioTransport {
       paired: paired,
       likelyN76: looksLikeN76(name),
     );
-    if (!_scanning) {
-      _stateController.add(_state); // Wake UI listeners cheaply.
-    }
   }
 
   @override
   Future<void> stopScan() async {
-    _scanning = false;
     try {
       await _methods.invokeMethod<void>('stopDiscovery');
     } catch (_) {
@@ -169,7 +160,9 @@ class ClassicRadioTransport implements RadioTransport {
   Future<void> disconnect() async {
     _setState(TransportState.disconnecting);
     try {
-      await _methods.invokeMethod<void>('disconnect');
+      await _methods
+          .invokeMethod<void>('disconnect')
+          .timeout(const Duration(seconds: 3));
     } catch (_) {
       // Ignore.
     }
@@ -183,7 +176,11 @@ class ClassicRadioTransport implements RadioTransport {
       throw RadioTransportException('Bluetooth radio is not connected');
     }
     try {
-      await _methods.invokeMethod<void>('write', {'bytes': frame});
+      await _methods
+          .invokeMethod<void>('write', {'bytes': frame})
+          .timeout(const Duration(seconds: 6));
+    } on TimeoutException {
+      throw RadioTransportException('RFCOMM write timed out');
     } on PlatformException catch (error) {
       throw RadioTransportException(error.message ?? error.code);
     }
@@ -219,9 +216,11 @@ class ClassicRadioTransport implements RadioTransport {
       case 'data':
         final bytes = map['bytes'];
         if (bytes is Uint8List) {
-          _dataController.add(bytes);
+          if (!_dataController.isClosed) _dataController.add(bytes);
         } else if (bytes is List) {
-          _dataController.add(Uint8List.fromList(bytes.cast<int>()));
+          if (!_dataController.isClosed) {
+            _dataController.add(Uint8List.fromList(bytes.cast<int>()));
+          }
         }
 
       case 'device':
@@ -247,6 +246,7 @@ class ClassicRadioTransport implements RadioTransport {
     if (!_stateController.isClosed) _stateController.add(next);
   }
 
+  @override
   Future<void> dispose() async {
     await disconnect();
     await _eventSubscription?.cancel();

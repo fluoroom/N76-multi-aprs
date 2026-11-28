@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
@@ -33,7 +35,12 @@ class _N76AppState extends State<N76App> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _controller = AppController();
-    _controller.init();
+    unawaited(
+      _controller.init().catchError((Object error) {
+        // Keep the UI usable instead of leaving a permanent spinner.
+        _controller.initialized = true;
+      }),
+    );
   }
 
   @override

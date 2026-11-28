@@ -56,19 +56,19 @@ manufacturer web app. Replies are parsed as a complete notification; a GAIA
 
 | Decimal | Hex | Name | Use |
 | ---: | ---: | --- | --- |
-| 4 | 0x0004 | `GET_DEV_INFO` | model, firmware, channel count |
+| 4 | 0x0004 | `GET_DEV_INFO` | model, firmware, channel count; request payload `[3]` |
 | 5 | 0x0005 | `READ_STATUS` | battery percentage |
 | 6 | 0x0006 | `REGISTER_NOTIFICATION` | status/position events |
 | 10 | 0x000A | `READ_SETTINGS` | settings block |
 | 11 | 0x000B | `WRITE_SETTINGS` | beacon channel, VFOs, dual-watch |
 | 12 | 0x000C | `STORE_SETTINGS` | defined but not used by the app |
-| 13 | 0x000D | `READ_RF_CH` | channel records (incl. slots 252/253) |
+| 13 | 0x000D | `READ_RF_CH` | channel records (incl. slots 252/251) |
 | 14 | 0x000E | `WRITE_RF_CH` | manual-frequency VFO slots |
 | 20 | 0x0014 | `GET_HT_STATUS` | selected VFO, TX, current channel |
 | 32 | 0x0020 | `SET_POSITION` | phone GPS fix |
-| 33 | 0x0021 | `READ_BSS_SETTINGS` | signaling/data-mode block |
+| 33 | 0x0021 | `READ_BSS_SETTINGS` | signaling/data-mode block; request payload `[3]` |
 | 34 | 0x0022 | `WRITE_BSS_SETTINGS` | turn auto share off/on |
-| 66 | 0x0042 | `DO_PROG_FUNC` | `sendLocation` manual beacon |
+| 66 | 0x0042 | `DO_PROG_FUNC` | `sendLocation` manual beacon (payload `[0, 19]`) |
 | 76 | 0x004C | `GET_POSITION` | radio position (diagnostics) |
 
 Replies use `command | 0x8000`; byte 4 is a status code (`0` = success).
@@ -92,7 +92,7 @@ with fields patched. This app preserves every other byte.
 Channel ids are 8-bit and zero-based on the wire, one-based on the radio
 display. `autoShareLocCh = channelId + 1`; `0` means “CURRENT channel”.
 
-## 4. BSS / signaling block (`READ/WRITE_BSS_SETTINGS`, 12/30/46/52 bytes)
+## 4. BSS / signaling block (`READ/WRITE_BSS_SETTINGS`, 46/50/52 bytes)
 
 | Offset | Field |
 | ---: | --- |
@@ -113,14 +113,16 @@ display. `autoShareLocCh = channelId + 1`; `0` means “CURRENT channel”.
 | 38–39 | APRS symbol (2 bytes) |
 | 40–45 | APRS callsign (6 bytes) |
 
-Current firmware uses 52 bytes for this block; older firmware answered with
-12/30/46. The app preserves the exact reply length on write, because the bytes
-after the callsign carry vendor state that must not be cleared.
+Current firmware uses 52 bytes for this block; vendor firmware gates 50 bytes
+for versions >= 50 and 46 bytes below that. The app rejects shorter replies and
+preserves the exact 46/50/52-byte length on write, because the bytes after the
+callsign carry vendor state that must not be cleared.
 
-The app changes only the **share interval** (byte 3 → 0) and ensures
-**Data mode** (bit 4 of byte 1) is ON for the session. It never clears Data mode
-and never changes the vendor “Location” switch. Both values are restored at
-stop. Callsign, comment, symbol, path and packet settings stay untouched.
+During a session the app forces the **share interval** (byte 3) to 0 and
+ensures **Data mode** (bit 4 of byte 1) is ON. It never changes the vendor
+“Location” switch. At stop it restores the captured interval and Data-mode
+value; if Data mode was OFF before the session it is returned to OFF. Callsign,
+comment, symbol, path and packet settings stay untouched.
 
 ## 5. Position (`SET_POSITION`, 18 bytes)
 
@@ -129,13 +131,13 @@ stop. Callsign, comment, symbol, path and packet settings stay untouched.
 | 0–2 | latitude, 24-bit signed, `degrees × 60 × 500` |
 | 3–5 | longitude, 24-bit signed, same unit |
 | 6–7 | altitude, metres, uint16 BE |
-| 8–9 | speed, knots, uint16 BE |
+| 8–9 | speed, km/h, uint16 BE |
 | 10–11 | heading, degrees, uint16 BE |
 | 12–15 | Unix time, uint32 BE |
 | 16–17 | accuracy, metres, uint16 BE |
 
-The app converts geolocator's m/s to knots (`× 1.943844`) and heading to whole
-degrees. Negative coordinates are encoded as 24-bit two's complement.
+The app converts geolocator's m/s to km/h (`× 3.6`, matching the vendor
+`v4.b2` encoder) and heading to whole degrees. Negative coordinates are encoded as 24-bit two's complement.
 
 The firmware only transmits native position beacons while the
 `positionChange` notification is registered, so the client registers it on every
@@ -156,14 +158,15 @@ connection.
 
 Modulation enum: `0` FM, `1` AM, `2` DMR, `3` reserved.
 
-Channel ids **252** and **253** are used as hidden “keypad VFO” slots for manual
-frequencies. HTCommander observed slot 252 for VFO A; this app assumes 253 for
-VFO B and snapshots/restores both. That assumption is listed in
-`questions.md`.
+Channel ids **252** and **251** are the hidden keypad VFO slots: vendor code
+labels 252 “VFO1” and 251 “VFO2” (`s4.s1`, `v4.a2`). Firmware 97+ reserves
+both. They are excluded from the normal channel picker and snapshotted/restored
+for manual-frequency targets.
 
 ## 7. Native beacon trigger
 
-`DO_PROG_FUNC` with payload `[19]` (`PFEffectType.sendLocation`) is the same
+`DO_PROG_FUNC` with payload `[0, 19]` (`PFEffectType.sendLocation`, big-endian
+16-bit effect) is the same
 effect as a radio button assigned to “Send Location”. With automatic sharing
 off, this is still accepted and transmits one position beacon.
 
@@ -192,7 +195,7 @@ Registered with `[0,0,0,type]`:
 1. Snapshot settings/BSS.
 2. Auto-share interval = 0, Data mode = ON.
 3. For each target: `WRITE_SETTINGS(autoShareLocCh = id+1)` → settle → optional
-   `SET_POSITION` → `DO_PROG_FUNC(19)` → hold.
+   `SET_POSITION` → `DO_PROG_FUNC(0, 19)` → hold.
 4. Do not touch VFOs.
 
 ### Native + VFOs
@@ -230,7 +233,7 @@ current settings and BSS, then patches only the fields it owns:
 
 - `autoShareLocCh`, `channelA`, `channelB`, `doubleChannel`;
 - the automatic location-sharing interval and Data mode;
-- slots 252/253 when they were overwritten for manual frequencies.
+- slots 252/251 when they were overwritten for manual frequencies.
 
 This avoids clobbering APRS data edited in the radio during a session. In
 **native** mode the app never touches the VFOs, so it restores only the beacon
@@ -247,7 +250,8 @@ channels the operator changed while the session was running.
    client waits 1.3 s and re-reads to verify committed values.
 3. **VFO B commit quirk.** The firmware can drop a VFO B write while VFO A is
    selected. The app selects B in the same write and retries once.
-4. **Manual frequency slot ids.** 252/253 are inferred; confirm on hardware.
+4. **Manual frequency slot ids.** 252/251 are vendor-confirmed, but confirm the
+   firmware gate (97+) on hardware.
 5. **TX timing.** A fixed settle/hold is used because `dataTxd` behavior is not
    confirmed for native beacons. Tune in Settings.
 6. **`autoShareLocCh` side effects.** Changing it may retune the APRS receiver;

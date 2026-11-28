@@ -18,7 +18,7 @@ class FakeRadioOps implements BeaconRadioOps {
   bool get isConnected => connected;
 
   @override
-  Future<RadioSnapshot> captureSnapshot() async {
+  Future<RadioSnapshot> captureSnapshot({bool restoreVfos = false}) async {
     calls.add('snapshot');
     return RadioSnapshot(
       settingsPayload: Uint8List(25),
@@ -29,6 +29,7 @@ class FakeRadioOps implements BeaconRadioOps {
       doubleChannel: 0,
       locationShareIntervalSeconds: 300,
       dataMode: true,
+      restoreVfos: restoreVfos,
       takenAt: DateTime.utc(2026, 1, 1),
     );
   }
@@ -95,7 +96,7 @@ class FakeRadioOps implements BeaconRadioOps {
   @override
   Future<void> restoreSnapshot(
     RadioSnapshot snapshot, {
-    bool restoreVfos = true,
+    bool? restoreVfos,
   }) async {
     calls.add('restore:vfos=$restoreVfos');
     restored = snapshot;

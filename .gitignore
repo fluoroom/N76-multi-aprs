@@ -56,3 +56,6 @@ app.*.map.json
 *.jks
 *.keystore
 android/key.properties
+
+# Local release signing backup
+.signing/

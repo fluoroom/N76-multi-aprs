@@ -66,6 +66,25 @@ jobs:
           yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" \
             --sdk_root="$SDK" --install "ndk;28.2.13676358" > /dev/null
 
+      - name: Configure release signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "::warning::No Android release signing secrets; APK will be debug-signed."
+            exit 0
+          fi
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$GITHUB_WORKSPACE/android/release.keystore"
+          {
+            echo "ANDROID_KEYSTORE_PATH=$GITHUB_WORKSPACE/android/release.keystore"
+            echo "ANDROID_KEYSTORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD"
+            echo "ANDROID_KEY_ALIAS=$ANDROID_KEY_ALIAS"
+            echo "ANDROID_KEY_PASSWORD=$ANDROID_KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+
       - run: flutter pub get
 
       - name: Build release APK (tag)
@@ -109,8 +128,16 @@ jobs:
 
       - run: flutter pub get
 
-      - name: Build iOS without signing
-        run: flutter build ios --release --no-codesign
+      - name: Build iOS without signing (tag)
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          flutter build ios --release --no-codesign \
+            --build-name="${GITHUB_REF_NAME#v}" \
+            --build-number="${GITHUB_RUN_NUMBER}"
+
+      - name: Build iOS without signing (manual)
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        run: flutter build ios --release --no-codesign --build-number="${GITHUB_RUN_NUMBER}"
 
       - name: Collect unsigned app
         run: |

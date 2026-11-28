@@ -1,12 +1,12 @@
 # Questions for the radio owner
 
-**v0.1.1 is built and published:** https://github.com/fluoroom/N76-multi-aprs/releases/tag/v0.1.1
+**v0.1.2 is built and published:** https://github.com/fluoroom/N76-multi-aprs/releases/tag/v0.1.2
 (Android APK + unsigned iOS app).
 
-**Correction in 0.1.1:** Data mode (the radio's APRS/digital mode) and automatic
+**Correction in 0.1.2:** Data mode (the radio's APRS/digital mode) and automatic
 location sharing are separate. The app now leaves Data mode ON and disables only
 the "Automatically share location" interval (sets it to 0). The previous build
-cleared the vendor Data-mode bit; that is fixed. Please re-test with 0.1.1.
+cleared the vendor Data-mode bit; that is fixed. Please re-test with 0.1.2.
 
 Quick answers can be typed next to each item, or just reply in chat with the
 numbers. The app currently uses the **default/assumption** line when nothing is
@@ -27,11 +27,13 @@ The four setup questions already answered:
 ### Q1. Does a manual `sendLocation` trigger transmit with auto-share OFF and Data mode ON?
 
 The app sets the radio's automatic location-sharing interval to **0**, keeps
-**Data mode ON**, then sends `DO_PROG_FUNC` with effect 19 (`sendLocation`).
+**Data mode ON**, then sends `DO_PROG_FUNC` with the vendor 16-bit effect
+`[0, 19]` (`sendLocation`).
 
 - Test: with the interval at 0 and Data mode ON, tap **Send one native beacon now**.
 - **Assumption:** the radio transmits one position beacon. This is the entire
-  premise; if it does not, the app must instead use a different trigger.
+  premise. If it does not, note whether the vendor app sends one byte (`[19]`)
+  instead; the two references disagree and we can add a fallback.
 
 Answer: `__________` (yes/no + what the radio did)
 
@@ -40,7 +42,7 @@ Answer: `__________` (yes/no + what the radio did)
 The protocol exposes an 8-bit “auto share location channel” field:
 `0 = CURRENT`, otherwise `channel id + 1`. The app treats this as the radio's
 APRS/digital-mode channel selector. This is separate from the Data mode
-enable bit, which 0.1.1 no longer touches.
+enable bit, which 0.1.2 no longer touches.
 
 - Test: change the beacon channel in the radio menu and compare the app's
   **Beacon channel** value on the Radio screen.
@@ -73,12 +75,12 @@ targets that is frequent.
 
 Answer: `__________`
 
-### Q5. Are hidden VFO slots 252 and 253 correct for manual frequencies?
+### Q5. Do hidden VFO slots 252 (VFO1) and 251 (VFO2) work for manual frequencies?
 
-- Test: use **Single VFO** with a manual frequency, then inspect what channel /
-  frequency the radio shows.
-- **Assumption:** slot 252 = VFO A keypad memory, slot 253 = VFO B keypad
-  memory. The app snapshots and restores both.
+- Test: use **Single VFO** and **Dual VFO** with a manual frequency, then
+  inspect what channel / frequency the radio shows.
+- **Vendor-confirmed:** 252 = VFO1, 251 = VFO2; firmware 97+ reserves both.
+  0.1.2 excludes them from the target picker and snapshots/restores both.
 
 Answer: `__________`
 
@@ -219,7 +221,7 @@ Q1 manual trigger, share interval 0, data mode ON:
 Q2 beacon channel mapping:
 Q3 APRS receive while on VFO:
 Q4 writes persist / NVRAM:
-Q5 slots 252/253:
+Q5 slots 252/251:
 Q6 dual-watch:
 Anything unexpected:
 ```

@@ -8,14 +8,34 @@ class ForegroundService {
   static const MethodChannel _channel = MethodChannel('n76/service');
 
   bool _active = false;
+  bool _locationActive = false;
 
-  Future<void> start({String text = 'Multi-beacon running'}) async {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+  Future<bool> start({
+    String text = 'Multi-beacon running',
+    bool location = false,
+  }) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return true;
     try {
-      await _channel.invokeMethod<void>('start', {'text': text});
-      _active = true;
-    } on PlatformException catch (error) {
+      await _channel.invokeMethod<void>('start', {
+        'text': text,
+        'location': location,
+      });
+      // Confirm that the service actually reached foreground state instead of
+      // trusting startForegroundService's enqueue-only result.
+      for (var attempt = 0; attempt < 25; attempt++) {
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        if (await _channel.invokeMethod<bool>('isRunning') == true) {
+          _active = true;
+          _locationActive = location;
+          return true;
+        }
+      }
+      _active = false;
+      return false;
+    } catch (error) {
       debugPrint('Foreground service start failed: $error');
+      _active = false;
+      return false;
     }
   }
 
@@ -23,7 +43,10 @@ class ForegroundService {
     if (!_active) return;
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
     try {
-      await _channel.invokeMethod<void>('update', {'text': text});
+      await _channel.invokeMethod<void>('update', {
+        'text': text,
+        'location': _locationActive,
+      });
     } catch (_) {
       // The service may have been killed by the OS.
     }
@@ -37,5 +60,6 @@ class ForegroundService {
       // Ignore.
     }
     _active = false;
+    _locationActive = false;
   }
 }

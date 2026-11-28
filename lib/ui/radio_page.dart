@@ -156,7 +156,7 @@ class _ConnectionCard extends StatelessWidget {
               if (!connected)
                 Expanded(
                   child: FilledButton.icon(
-                    onPressed: controller.connecting
+                    onPressed: controller.connecting || controller.sessionBusy
                         ? null
                         : () async {
                             await controller.scan();
@@ -182,9 +182,11 @@ class _ConnectionCard extends StatelessWidget {
               else
                 Expanded(
                   child: OutlinedButton.icon(
-                    onPressed: () async {
-                      await controller.refreshChannels();
-                    },
+                    onPressed: controller.sessionBusy || controller.connecting
+                        ? null
+                        : () async {
+                            await controller.refreshChannels();
+                          },
                     icon: const Icon(Icons.download),
                     label: const Text('Refresh channels'),
                   ),
@@ -193,9 +195,11 @@ class _ConnectionCard extends StatelessWidget {
               if (connected)
                 IconButton.filledTonal(
                   tooltip: 'Disconnect',
-                  onPressed: () async {
-                    await controller.disconnect();
-                  },
+                  onPressed: controller.busyStarting || controller.busyStopping
+                      ? null
+                      : () async {
+                          await controller.disconnect();
+                        },
                   icon: const Icon(Icons.link_off),
                 ),
             ],
@@ -387,7 +391,7 @@ class _DeviceTile extends StatelessWidget {
               icon: const Icon(Icons.link, size: 19),
             ),
           FilledButton.tonal(
-            onPressed: controller.connecting
+            onPressed: controller.connecting || controller.sessionBusy
                 ? null
                 : () async {
                     try {
@@ -455,11 +459,20 @@ class _ConnectedCard extends StatelessWidget {
             children: [
               Expanded(
                 child: OutlinedButton.icon(
-                  onPressed: () async {
-                    await controller.testBeacon();
-                    if (!context.mounted) return;
-                    showInfoSnack(context, 'Native beacon trigger sent');
-                  },
+                  onPressed: controller.sessionBusy || controller.connecting
+                      ? null
+                      : () async {
+                          final error = await controller.testBeacon();
+                          if (!context.mounted) return;
+                          if (error == null) {
+                            showInfoSnack(
+                              context,
+                              'Native beacon trigger sent',
+                            );
+                          } else {
+                            showErrorSnack(context, error);
+                          }
+                        },
                   icon: const Icon(Icons.send, size: 16),
                   label: const Text('Test beacon'),
                 ),
@@ -467,11 +480,13 @@ class _ConnectedCard extends StatelessWidget {
               const SizedBox(width: 10),
               Expanded(
                 child: OutlinedButton.icon(
-                  onPressed: () async {
-                    await controller.disconnect();
-                    if (!context.mounted) return;
-                    Navigator.of(context).maybePop();
-                  },
+                  onPressed: controller.busyStarting || controller.busyStopping
+                      ? null
+                      : () async {
+                          await controller.disconnect();
+                          if (!context.mounted) return;
+                          Navigator.of(context).maybePop();
+                        },
                   icon: const Icon(Icons.link_off, size: 16),
                   label: const Text('Disconnect'),
                 ),
@@ -496,7 +511,7 @@ class _SnapshotsCard extends StatelessWidget {
       title: 'Configuration restore',
       subtitle:
           'The app snapshots the beacon channel, VFO channels, data mode and auto-share '
-          'flag before changing anything.',
+          'interval before changing anything.',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -513,7 +528,7 @@ class _SnapshotsCard extends StatelessWidget {
             KeyValueRow('Snapshot', snapshot.describe(), mono: true),
             const SizedBox(height: 10),
             FilledButton.tonalIcon(
-              onPressed: controller.isConnected
+              onPressed: controller.radioReady && !controller.sessionBusy
                   ? () async {
                       final error = await controller.restorePendingSnapshot();
                       if (!context.mounted) return;

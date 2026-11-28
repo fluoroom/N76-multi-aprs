@@ -61,7 +61,7 @@ Before changing anything, the app snapshots:
 - beacon channel (`autoShareLocCh`),
 - VFO A / VFO B channel ids and dual-watch selection,
 - automatic location-sharing interval and Data mode (BSS),
-- hidden VFO slots 252/253 if they are used for manual frequencies.
+- hidden VFO slots 252 (VFO1) / 251 (VFO2) if they are used for manual frequencies.
 
 On **Stop** it restores only those fields, leaving APRS data and unrelated
 settings alone. Data mode is enabled for the session and restored to its
@@ -85,15 +85,20 @@ restored from the home banner or the radio screen after reconnecting.
 ### Android
 
 Download the APK from the
-[latest release](https://github.com/fluoroom/N76-multi-aprs/releases/tag/v0.1.1)
+[latest release](https://github.com/fluoroom/N76-multi-aprs/releases/tag/v0.1.2)
 or from **Actions → Build → Artifacts**, then:
 
 ```bash
-adb install -r n76-multi-aprs-v0.1.1.apk
+# v0.1.0/v0.1.1 were debug-signed on CI; uninstall once before v0.1.2.
+adb uninstall com.fluoroom.n76multiaprs
+adb install n76-multi-aprs-v0.1.2.apk
 ```
 
-The CI APK is release-built but signed with the debug key so it can be
-sideloaded. Create your own keystore before distributing it.
+Tagged builds now use a persistent release key; see [docs/SIGNING.md](docs/SIGNING.md)
+and back up the keystore.
+
+The CI APK is release-built and signed with the persistent release key (or the
+debug key only if the signing secrets are unavailable).
 
 ### iOS
 
@@ -155,8 +160,8 @@ location and notifications.
 - **release** — attaches both artifacts to the GitHub Release for the tag.
 
 ```bash
-git tag v0.1.1
-git push origin v0.1.1
+git tag v0.1.2
+git push origin v0.1.2
 ```
 
 ## Protocol

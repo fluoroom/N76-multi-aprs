@@ -93,6 +93,11 @@ class RadioClient {
   }) async {
     _log('Connecting to ${device.name} (${device.link.name})');
     _decoder.clear();
+    for (final pending in _pending.values) {
+      if (!pending.isCompleted) {
+        pending.completeError(RadioException('Radio link was reset'));
+      }
+    }
     _pending.clear();
     await transport.connect(device);
     connectionState.value = TransportState.connected;
@@ -100,6 +105,7 @@ class RadioClient {
 
     final info = await _requestWithRetry(
       RadioOpcode.getDevInfo,
+      payload: const [3],
       retries: 3,
       timeout: const Duration(seconds: 2),
     );
@@ -113,8 +119,16 @@ class RadioClient {
     devInfo = RadioDevInfo.fromMessage(info);
     _log('Radio: ${devInfo!.modelName} firmware ${devInfo!.firmwareLabel}');
 
-    await refreshSettings();
-    await refreshBss();
+    final loadedSettings = await readSettingsStrict();
+    final loadedBss = await readBssStrict();
+    if (loadedSettings == null || loadedBss == null) {
+      await transport.disconnect();
+      connectionState.value = TransportState.disconnected;
+      throw RadioException(
+        'Radio connected but did not return a complete settings/'
+        'signaling block',
+      );
+    }
     await refreshHtStatus();
     await refreshBattery();
 
@@ -127,15 +141,42 @@ class RadioClient {
     connectionState.value = TransportState.disconnected;
   }
 
+  int? get expectedBssLength {
+    final version = devInfo?.softwareVersion ?? 0;
+    if (version == 0) return null;
+    if (version >= 136) return 52;
+    if (version >= 50) return 50;
+    return 46;
+  }
+
+  bool _isValidBssLength(int length) {
+    // Never accept a truncated 12/30-byte block.  The firmware writes 46, 50
+    // or 52 bytes depending on its version; a block shorter than the version's
+    // expected size is a truncated BLE/RFCOMM read, not a valid old format.
+    if (length != 46 && length != 50 && length != 52) return false;
+    final expected = expectedBssLength;
+    return expected == null || length >= expected;
+  }
+
   Future<RadioSettings?> refreshSettings() async {
-    final reply = await request(RadioOpcode.readSettings);
-    if (reply == null || !reply.ok) return settings;
-    if (reply.data.length < 17) {
+    final fresh = await readSettingsStrict();
+    return fresh ?? settings;
+  }
+
+  /// Reads a fresh settings block. Returns null rather than the previous cache
+  /// when the radio does not answer; write paths must not patch stale data.
+  Future<RadioSettings?> readSettingsStrict() async {
+    final reply = await request(RadioOpcode.readSettings, retries: 1);
+    if (reply == null || !reply.ok) {
+      _log('No fresh settings reply', level: RadioLogLevel.warning);
+      return null;
+    }
+    if (reply.data.length < 22) {
       _log(
         'Ignoring short settings reply (${reply.data.length} bytes)',
         level: RadioLogLevel.warning,
       );
-      return settings;
+      return null;
     }
     settings = RadioSettings.fromMessage(reply);
     _log('Settings read: ${settings!.describe()}', level: RadioLogLevel.debug);
@@ -143,14 +184,30 @@ class RadioClient {
   }
 
   Future<RadioBssSettings?> refreshBss() async {
-    final reply = await request(RadioOpcode.readBssSettings);
-    if (reply == null || !reply.ok) return bssSettings;
-    if (reply.data.length < 12) {
+    final fresh = await readBssStrict();
+    return fresh ?? bssSettings;
+  }
+
+  /// Reads a fresh signaling/BSS block. Returns null on a timeout or a length
+  /// that does not match the firmware's expected 46/50/52-byte block.
+  Future<RadioBssSettings?> readBssStrict() async {
+    // Vendor c0.n() selects the APRS/BSS block with payload 3.
+    final reply = await request(
+      RadioOpcode.readBssSettings,
+      payload: const [3],
+      retries: 1,
+    );
+    if (reply == null || !reply.ok) {
+      _log('No fresh signaling reply', level: RadioLogLevel.warning);
+      return null;
+    }
+    if (!_isValidBssLength(reply.data.length)) {
       _log(
-        'Ignoring short signaling reply (${reply.data.length} bytes)',
+        'Ignoring signaling reply with unexpected length ${reply.data.length} '
+        '(expected ${expectedBssLength ?? '46/50/52'})',
         level: RadioLogLevel.warning,
       );
-      return bssSettings;
+      return null;
     }
     bssSettings = RadioBssSettings.fromMessage(reply);
     _log(
@@ -213,6 +270,10 @@ class RadioClient {
     var consecutiveFailures = 0;
     for (var id = 0; id < count; id++) {
       if (!isConnected) break;
+      if (isVfoSlotId(id)) {
+        onProgress?.call(id + 1, count);
+        continue;
+      }
       final reply = await request(
         RadioOpcode.readChannel,
         payload: [id],
@@ -277,8 +338,8 @@ class RadioClient {
       for (var attempt = 0; attempt <= retries; attempt++) {
         final completer = Completer<RadioMessage>();
         _pending[opcode] = completer;
-        await _send(opcode, payload);
         try {
+          await _send(opcode, payload);
           last = await completer.future.timeout(timeout);
           return last;
         } on TimeoutException {
@@ -313,10 +374,11 @@ class RadioClient {
       timeout: const Duration(milliseconds: 1300),
       retries: 0,
     );
-    // The radio sometimes does not reply to WRITE_SETTINGS; re-read so the
-    // cache reflects what the firmware actually committed.
     await Future<void>.delayed(const Duration(milliseconds: 150));
-    await refreshSettings();
+    final confirmed = await readSettingsStrict();
+    if (confirmed == null) {
+      throw RadioException('Radio did not confirm the settings write');
+    }
   }
 
   Future<void> writeBss(RadioBssSettings bss) async {
@@ -327,15 +389,61 @@ class RadioClient {
       retries: 0,
     );
     await Future<void>.delayed(const Duration(milliseconds: 150));
-    await refreshBss();
+    final confirmed = await readBssStrict();
+    if (confirmed == null) {
+      throw RadioException('Radio did not confirm the signaling write');
+    }
+  }
+
+  Future<RadioChannel?> readChannelFresh(int channelId) async {
+    final reply = await request(
+      RadioOpcode.readChannel,
+      payload: [channelId],
+      retries: 1,
+    );
+    if (reply == null || !reply.ok || reply.data.length < 25) {
+      return null;
+    }
+    final channel = RadioChannel.fromMessage(reply);
+    if (channel.channelId != channelId) {
+      _log(
+        'Ignoring channel reply for id ${channel.channelId}, '
+        'expected $channelId',
+        level: RadioLogLevel.warning,
+      );
+      return null;
+    }
+    if (channelId >= 0 && channelId < channels.length) {
+      final copy = List<RadioChannel?>.from(channels);
+      copy[channelId] = channel;
+      channels = copy;
+    }
+    return channel;
   }
 
   Future<void> writeChannel(RadioChannel channel) async {
-    await request(
-      RadioOpcode.writeChannel,
-      payload: channel.toWritePayload(),
-      timeout: const Duration(milliseconds: 1500),
-      retries: 0,
+    Object? lastError;
+    for (var attempt = 0; attempt < 2; attempt++) {
+      final reply = await request(
+        RadioOpcode.writeChannel,
+        payload: channel.toWritePayload(),
+        timeout: const Duration(milliseconds: 1500),
+        retries: 0,
+      );
+      if (reply == null || !reply.ok) {
+        lastError = 'WRITE_RF_CH status ${reply?.status}';
+        continue;
+      }
+      final verified = await readChannelFresh(channel.channelId);
+      if (verified != null &&
+          verified.txFrequency == channel.txFrequency &&
+          verified.rxFrequency == channel.rxFrequency) {
+        return;
+      }
+      lastError = 'channel read-back did not match';
+    }
+    throw RadioException(
+      'Radio did not confirm channel ${channel.channelId + 1}: $lastError',
     );
   }
 
@@ -348,9 +456,11 @@ class RadioClient {
   }
 
   Future<void> triggerNativeBeacon() async {
+    // The vendor app sends the effect as a big-endian 16-bit value:
+    // [0x00, 0x13] for PFEffectType.sendLocation (19).
     await sendOnly(
       RadioOpcode.doProgFunc,
-      payload: const [19], // PFEffectType.sendLocation
+      payload: const [0, 19],
       settle: const Duration(milliseconds: 80),
     );
     _log('Sent native APRS beacon trigger (DO_PROG_FUNC sendLocation)');
@@ -486,11 +596,17 @@ class RadioClient {
 
   Future<RadioMessage?> _requestWithRetry(
     RadioOpcode opcode, {
+    List<int>? payload,
     int retries = 1,
     Duration timeout = const Duration(milliseconds: 1800),
   }) async {
     for (var attempt = 0; attempt <= retries; attempt++) {
-      final reply = await request(opcode, timeout: timeout, retries: 0);
+      final reply = await request(
+        opcode,
+        payload: payload,
+        timeout: timeout,
+        retries: 0,
+      );
       if (reply != null) return reply;
       await Future<void>.delayed(const Duration(milliseconds: 250));
     }

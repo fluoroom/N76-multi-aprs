@@ -20,7 +20,7 @@ enum Vfo {
 abstract class BeaconRadioOps {
   bool get isConnected;
 
-  Future<RadioSnapshot> captureSnapshot();
+  Future<RadioSnapshot> captureSnapshot({bool restoreVfos = false});
 
   Future<void> disableAutoShare();
 
@@ -49,10 +49,7 @@ abstract class BeaconRadioOps {
 
   Future<void> triggerBeacon();
 
-  Future<void> restoreSnapshot(
-    RadioSnapshot snapshot, {
-    bool restoreVfos = true,
-  });
+  Future<void> restoreSnapshot(RadioSnapshot snapshot, {bool? restoreVfos});
 }
 
 class RadioOps implements BeaconRadioOps {
@@ -76,27 +73,23 @@ class RadioOps implements BeaconRadioOps {
   }
 
   @override
-  Future<RadioSnapshot> captureSnapshot() async {
-    final freshSettings = await client.refreshSettings();
-    final freshBss = await client.refreshBss();
+  Future<RadioSnapshot> captureSnapshot({bool restoreVfos = false}) async {
+    final freshSettings = await client.readSettingsStrict();
+    final freshBss = await client.readBssStrict();
     if (freshSettings == null || freshBss == null) {
       throw RadioException('Could not read radio configuration for restore');
     }
     Uint8List? slotA;
     Uint8List? slotB;
     try {
-      final channelA = await client.getChannel(kVfoChannelIdA);
-      if (channelA != null && channelA.rxFrequency > 0) {
-        slotA = channelA.toWritePayload();
-      }
+      final channelA = await client.readChannelFresh(kVfoChannelIdA);
+      if (channelA != null) slotA = channelA.toWritePayload();
     } catch (_) {
       // Not every firmware exposes keypad VFO slots.
     }
     try {
-      final channelB = await client.getChannel(kVfoChannelIdB);
-      if (channelB != null && channelB.rxFrequency > 0) {
-        slotB = channelB.toWritePayload();
-      }
+      final channelB = await client.readChannelFresh(kVfoChannelIdB);
+      if (channelB != null) slotB = channelB.toWritePayload();
     } catch (_) {
       // Ignore.
     }
@@ -109,6 +102,7 @@ class RadioOps implements BeaconRadioOps {
       doubleChannel: freshSettings.doubleChannel,
       locationShareIntervalSeconds: freshBss.locationShareInterval,
       dataMode: freshBss.dataMode,
+      restoreVfos: restoreVfos,
       takenAt: DateTime.now(),
       vfoSlotA: slotA,
       vfoSlotB: slotB,
@@ -122,7 +116,7 @@ class RadioOps implements BeaconRadioOps {
   /// those are separate settings.
   @override
   Future<void> disableAutoShare() async {
-    final current = await client.refreshBss();
+    final current = await client.readBssStrict();
     if (current == null) {
       throw RadioException('Could not read signaling settings');
     }
@@ -135,14 +129,16 @@ class RadioOps implements BeaconRadioOps {
         current.toWritePayload(dataMode: true, autoShareIntervalSeconds: 0),
       ),
     );
-    final confirmed = await client.refreshBss();
+    final confirmed = await client.readBssStrict();
     if (confirmed == null ||
         confirmed.locationShareInterval != 0 ||
-        !confirmed.dataMode) {
+        !confirmed.dataMode ||
+        confirmed.sendPosition != current.sendPosition) {
       throw RadioException(
         'Radio did not accept auto-share=OFF with data mode ON '
         '(interval=${confirmed?.locationShareInterval}, '
-        'dataMode=${confirmed?.dataMode})',
+        'dataMode=${confirmed?.dataMode}, '
+        'location=${confirmed?.sendPosition})',
       );
     }
     debugPrint('Auto-share interval set to 0; data mode kept ON');
@@ -151,7 +147,13 @@ class RadioOps implements BeaconRadioOps {
   /// Sets the radio's native APRS beacon channel.  `null` means CURRENT.
   @override
   Future<void> setBeaconChannelId(int? channelId) async {
-    final current = await client.refreshSettings();
+    if (channelId != null && isVfoSlotId(channelId)) {
+      throw RadioException(
+        'Channel ${channelId + 1} is a hidden keypad VFO slot, not an APRS '
+        'beacon channel',
+      );
+    }
+    final current = await client.readSettingsStrict();
     if (current == null) {
       throw RadioException('Could not read radio settings');
     }
@@ -160,7 +162,7 @@ class RadioOps implements BeaconRadioOps {
     await client.writeSettings(
       RadioSettings(current.toWritePayload(autoShareLocCh: desired)),
     );
-    final confirmed = await client.refreshSettings();
+    final confirmed = await client.readSettingsStrict();
     if (confirmed == null || confirmed.autoShareLocCh != desired) {
       throw RadioException(
         'Radio did not accept beacon channel ${channelId == null ? 'CURRENT' : channelId + 1}',
@@ -173,7 +175,7 @@ class RadioOps implements BeaconRadioOps {
 
   @override
   Future<void> setDualWatch(bool enabled, {Vfo selected = Vfo.a}) async {
-    final current = await client.refreshSettings();
+    final current = await client.readSettingsStrict();
     if (current == null) {
       throw RadioException('Could not read radio settings');
     }
@@ -182,7 +184,7 @@ class RadioOps implements BeaconRadioOps {
     await client.writeSettings(
       RadioSettings(current.toWritePayload(doubleChannel: desired)),
     );
-    final confirmed = await client.refreshSettings();
+    final confirmed = await client.readSettingsStrict();
     if (confirmed == null || confirmed.doubleChannel != desired) {
       throw RadioException('Radio did not change dual-watch state');
     }
@@ -190,7 +192,7 @@ class RadioOps implements BeaconRadioOps {
 
   @override
   Future<void> selectVfo(Vfo vfo) async {
-    final current = await client.refreshSettings();
+    final current = await client.readSettingsStrict();
     if (current == null) {
       throw RadioException('Could not read radio settings');
     }
@@ -202,7 +204,12 @@ class RadioOps implements BeaconRadioOps {
     await client.writeSettings(
       RadioSettings(current.toWritePayload(doubleChannel: vfo.number)),
     );
-    await client.refreshSettings();
+    final confirmed = await client.readSettingsStrict();
+    if (confirmed == null || confirmed.doubleChannel != vfo.number) {
+      throw RadioException(
+        'Radio did not select VFO ${vfo.name.toUpperCase()}',
+      );
+    }
   }
 
   /// Loads a saved channel or a manual frequency into VFO A or B.
@@ -219,7 +226,19 @@ class RadioOps implements BeaconRadioOps {
     Vfo? select,
   }) async {
     int targetChannel;
+    if (channelId != null && isVfoSlotId(channelId)) {
+      throw RadioException(
+        'Channel ${channelId + 1} is a hidden keypad VFO slot, not a saved '
+        'channel',
+      );
+    }
     if (frequencyHz != null) {
+      final version = client.devInfo?.softwareVersion ?? 0;
+      if (version != 0 && version < 97) {
+        throw RadioException(
+          'Manual-frequency VFOs require VR-N76 firmware 97 or newer',
+        );
+      }
       final slot = vfo == Vfo.a ? kVfoChannelIdA : kVfoChannelIdB;
       final existing = await client.getChannel(slot);
       final base =
@@ -242,7 +261,7 @@ class RadioOps implements BeaconRadioOps {
     }
 
     final selected = dualWatch ? (select ?? vfo).number : 0;
-    var current = await client.refreshSettings();
+    var current = await client.readSettingsStrict();
     if (current == null) {
       throw RadioException('Could not read radio settings');
     }
@@ -257,7 +276,7 @@ class RadioOps implements BeaconRadioOps {
           );
     await client.writeSettings(RadioSettings(payload));
 
-    current = await client.refreshSettings();
+    current = await client.readSettingsStrict();
     var committed =
         current != null &&
         (vfo == Vfo.a
@@ -266,14 +285,14 @@ class RadioOps implements BeaconRadioOps {
     if (!committed && vfo == Vfo.b && dualWatch) {
       // Firmware can drop a VFO-B change while VFO A is focused. Select B in
       // the same write and try once more.
-      current = await client.refreshSettings();
+      current = await client.readSettingsStrict();
       if (current != null) {
         await client.writeSettings(
           RadioSettings(
             current.toWritePayload(channelB: targetChannel, doubleChannel: 2),
           ),
         );
-        current = await client.refreshSettings();
+        current = await client.readSettingsStrict();
         committed = current != null && current.channelB == targetChannel;
       }
     }
@@ -312,10 +331,11 @@ class RadioOps implements BeaconRadioOps {
   @override
   Future<void> restoreSnapshot(
     RadioSnapshot snapshot, {
-    bool restoreVfos = true,
+    bool? restoreVfos,
   }) async {
-    var current = await client.refreshSettings();
-    final currentBss = await client.refreshBss();
+    final restoreVfoFields = restoreVfos ?? snapshot.restoreVfos;
+    var current = await client.readSettingsStrict();
+    final currentBss = await client.readBssStrict();
     if (current == null || currentBss == null) {
       throw RadioException('Could not read radio state for restore');
     }
@@ -325,31 +345,45 @@ class RadioOps implements BeaconRadioOps {
     // The firmware only commits the channel of the selected VFO.  Stage A and
     // B individually (selecting each in the same write) before the final write
     // puts the original VFO selection back.
-    if (restoreVfos && current.channelB != snapshot.channelB) {
+    if (restoreVfoFields && current.channelB != snapshot.channelB) {
       await client.writeSettings(
         RadioSettings(
           current.toWritePayload(channelB: snapshot.channelB, doubleChannel: 2),
         ),
       );
-      current = await client.refreshSettings() ?? current;
+      current = await client.readSettingsStrict() ?? current;
     }
-    if (restoreVfos && current.channelA != snapshot.channelA) {
+    if (restoreVfoFields && current.channelA != snapshot.channelA) {
       await client.writeSettings(
         RadioSettings(
           current.toWritePayload(channelA: snapshot.channelA, doubleChannel: 1),
         ),
       );
-      current = await client.refreshSettings() ?? current;
+      current = await client.readSettingsStrict() ?? current;
+    }
+
+    // Restore the hidden keypad memories before the final settings write
+    // selects them, otherwise firmware that loads a VFO on selection can keep
+    // showing the session frequency until the next reselect/power cycle.
+    if (restoreVfoFields &&
+        snapshot.vfoSlotA != null &&
+        snapshot.vfoSlotA!.length >= 25) {
+      await client.writeChannel(RadioChannel(snapshot.vfoSlotA!));
+    }
+    if (restoreVfoFields &&
+        snapshot.vfoSlotB != null &&
+        snapshot.vfoSlotB!.length >= 25) {
+      await client.writeChannel(RadioChannel(snapshot.vfoSlotB!));
     }
 
     final restored = current.toWritePayload(
-      channelA: restoreVfos ? snapshot.channelA : null,
-      channelB: restoreVfos ? snapshot.channelB : null,
-      doubleChannel: restoreVfos ? snapshot.doubleChannel : null,
+      channelA: restoreVfoFields ? snapshot.channelA : null,
+      channelB: restoreVfoFields ? snapshot.channelB : null,
+      doubleChannel: restoreVfoFields ? snapshot.doubleChannel : null,
       autoShareLocCh: snapshot.autoShareLocCh,
     );
     await client.writeSettings(RadioSettings(restored));
-    await client.refreshSettings();
+    await client.readSettingsStrict();
 
     if (currentBss.locationShareInterval !=
             snapshot.locationShareIntervalSeconds ||
@@ -362,33 +396,14 @@ class RadioOps implements BeaconRadioOps {
           ),
         ),
       );
-      await client.refreshBss();
+      await client.readBssStrict();
     }
 
-    if (restoreVfos &&
-        snapshot.vfoSlotA != null &&
-        snapshot.vfoSlotA!.length >= 25) {
-      try {
-        await client.writeChannel(RadioChannel(snapshot.vfoSlotA!));
-      } catch (error) {
-        debugPrint('Could not restore VFO slot A: $error');
-      }
-    }
-    if (restoreVfos &&
-        snapshot.vfoSlotB != null &&
-        snapshot.vfoSlotB!.length >= 25) {
-      try {
-        await client.writeChannel(RadioChannel(snapshot.vfoSlotB!));
-      } catch (error) {
-        debugPrint('Could not restore VFO slot B: $error');
-      }
-    }
-
-    final confirmedSettings = await client.refreshSettings();
-    final confirmedBss = await client.refreshBss();
+    final confirmedSettings = await client.readSettingsStrict();
+    final confirmedBss = await client.readBssStrict();
     if (confirmedSettings == null ||
         confirmedSettings.autoShareLocCh != snapshot.autoShareLocCh ||
-        (restoreVfos &&
+        (restoreVfoFields &&
             (confirmedSettings.channelA != snapshot.channelA ||
                 confirmedSettings.channelB != snapshot.channelB ||
                 confirmedSettings.doubleChannel != snapshot.doubleChannel))) {
@@ -396,10 +411,10 @@ class RadioOps implements BeaconRadioOps {
         'Radio configuration restore was only partially accepted',
       );
     }
-    if (confirmedBss != null &&
-        (confirmedBss.locationShareInterval !=
-                snapshot.locationShareIntervalSeconds ||
-            confirmedBss.dataMode != snapshot.dataMode)) {
+    if (confirmedBss == null ||
+        confirmedBss.locationShareInterval !=
+            snapshot.locationShareIntervalSeconds ||
+        confirmedBss.dataMode != snapshot.dataMode) {
       throw RadioException('Radio signaling settings did not restore');
     }
   }

@@ -44,7 +44,7 @@ Loaded N configured channel records
 **0 / OFF**, and the radio does not auto-beacon on its own timer. Only the
 app-triggered beacons appear.
 
-**If Data mode turns off:** stop and report. 0.1.1 must never clear that bit.
+**If Data mode turns off:** stop and report. 0.1.2 must never clear that bit.
 **If the radio still auto-beacons:** report whether the share interval visibly
 changed and whether beacons correlate with the app's cycle.
 
@@ -64,6 +64,19 @@ Sent native APRS beacon trigger (DO_PROG_FUNC sendLocation)
 ```
 
 and whether the radio's PTT/TX indicator moved.
+
+## 3b. Manual-frequency VFO slots
+
+1. Mode: **Single VFO**; add a manual frequency target (not a saved channel).
+2. Start, let one beacon run, then stop.
+3. On the radio, confirm the VFO returns to its previous frequency and the
+   hidden keypad memories (252 = VFO1, 251 = VFO2) were not left on the test
+   frequency.
+
+**Expected:** restore writes the captured 251/252 records before reselecting
+the original VFO. If the radio rejects the manual-frequency write, the log
+shows `Radio did not confirm channel ...` and no beacon is sent on a stale
+frequency.
 
 ## 4. Native multi-beacon
 

@@ -24,6 +24,9 @@ import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Android RFCOMM/Serial Port Profile bridge for the radio control link.
@@ -52,10 +55,20 @@ class BluetoothClassicPlugin :
     private var methodChannel: MethodChannel? = null
     private var eventChannel: EventChannel? = null
     private var eventSink: EventChannel.EventSink? = null
+    @Volatile
     private var connection: RfcommConnection? = null
+    private val connectionLock = Any()
+    @Volatile
+    private var connectGeneration = 0
+    @Volatile
+    private var detached = false
     private var receiver: BroadcastReceiver? = null
     private var discovering = false
     private val writeExecutor = Executors.newSingleThreadExecutor()
+    private val writeWatchdog: ScheduledExecutorService =
+        Executors.newSingleThreadScheduledExecutor { runnable ->
+            Thread(runnable, "n76-rfcomm-write-watchdog").apply { isDaemon = true }
+        }
 
     private val adapter: BluetoothAdapter?
         get() = (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
@@ -69,15 +82,20 @@ class BluetoothClassicPlugin :
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        detached = true
+        synchronized(connectionLock) {
+            connectGeneration++
+            connection?.close()
+            connection = null
+        }
         stopDiscovery()
-        connection?.close()
-        connection = null
         methodChannel?.setMethodCallHandler(null)
         eventChannel?.setStreamHandler(null)
         methodChannel = null
         eventChannel = null
         eventSink = null
         writeExecutor.shutdownNow()
+        writeWatchdog.shutdownNow()
     }
 
     override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
@@ -99,8 +117,11 @@ class BluetoothClassicPlugin :
             }
             "connect" -> connect(call.argument<String>("address"), result)
             "disconnect" -> {
-                connection?.close()
-                connection = null
+                synchronized(connectionLock) {
+                    connectGeneration++
+                    connection?.close()
+                    connection = null
+                }
                 result.success(true)
             }
             "write" -> write(call.argument<ByteArray>("bytes"), result)
@@ -149,6 +170,10 @@ class BluetoothClassicPlugin :
         val adapter = adapter ?: return false
         if (!hasScanPermission() || !hasConnectPermission()) return false
         if (discovering) return true
+        // A previous discovery can finish without stopDiscovery() being called
+        // (the system broadcast only flips `discovering`).  Always unregister
+        // the old receiver before installing a new one.
+        stopDiscovery()
         val filter = IntentFilter().apply {
             addAction(BluetoothDevice.ACTION_FOUND)
             addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED)
@@ -186,6 +211,7 @@ class BluetoothClassicPlugin :
         } catch (error: SecurityException) {
             Log.w(TAG, "Discovery permission error", error)
             discovering = false
+            stopDiscovery()
         }
         return discovering
     }
@@ -263,8 +289,12 @@ class BluetoothClassicPlugin :
             result.error("NO_ADAPTER", "Bluetooth is not available", null)
             return
         }
-        connection?.close()
-        connection = null
+        val generation = synchronized(connectionLock) {
+            connectGeneration++
+            connection?.close()
+            connection = null
+            connectGeneration
+        }
 
         Thread {
             var socket: BluetoothSocket? = null
@@ -276,8 +306,16 @@ class BluetoothClassicPlugin :
                 val device = adapter.getRemoteDevice(normalizeAddress(address))
                 socket = openSocket(device)
                 val rfcomm = RfcommConnection(device.address, socket)
-                connection = rfcomm
-                rfcomm.startReading()
+                if (!rfcomm.startReading()) {
+                    throw IOException("Could not open the RFCOMM input stream")
+                }
+                synchronized(connectionLock) {
+                    if (detached || generation != connectGeneration) {
+                        rfcomm.close()
+                        throw IOException("Connection cancelled")
+                    }
+                    connection = rfcomm
+                }
                 postState("connected", device.address)
                 mainHandler.post { result.success(true) }
             } catch (error: Exception) {
@@ -405,15 +443,15 @@ class BluetoothClassicPlugin :
         private val writeLock = Any()
         private var readThread: Thread? = null
 
-        fun startReading() {
+        fun startReading(): Boolean {
+            val input = try {
+                socket.inputStream
+            } catch (_: IOException) {
+                close()
+                return false
+            }
             readThread = Thread {
                 val buffer = ByteArray(4096)
-                val input = try {
-                    socket.inputStream
-                } catch (error: IOException) {
-                    close()
-                    return@Thread
-                }
                 while (!closed) {
                     val count = try {
                         input.read(buffer)
@@ -436,24 +474,44 @@ class BluetoothClassicPlugin :
                 name = "n76-rfcomm-reader"
                 start()
             }
+            return true
         }
 
         fun write(bytes: ByteArray): Boolean {
             if (closed) return false
-            return try {
-                synchronized(writeLock) {
-                    socket.outputStream.write(bytes)
-                    socket.outputStream.flush()
+            val finished = AtomicBoolean(false)
+            val watchdog = writeWatchdog.schedule({
+                if (!finished.get()) {
+                    Log.w(TAG, "RFCOMM write timed out; closing socket")
+                    close()
                 }
-                true
+            }, 4, TimeUnit.SECONDS)
+            var ok = false
+            try {
+                synchronized(writeLock) {
+                    if (!closed) {
+                        socket.outputStream.write(bytes)
+                        socket.outputStream.flush()
+                        ok = true
+                    }
+                }
             } catch (_: IOException) {
-                false
+                // Do not leave Dart believing a dead socket is still usable.
+                ok = false
+            } finally {
+                finished.set(true)
+                watchdog.cancel(false)
             }
+            if (!ok) close()
+            return ok
         }
 
         fun close() {
             if (closed) return
             closed = true
+            synchronized(connectionLock) {
+                if (connection === this) connection = null
+            }
             try {
                 socket.close()
             } catch (_: IOException) {

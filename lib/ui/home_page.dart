@@ -183,9 +183,13 @@ class HomePage extends StatelessWidget {
   }
 
   Future<void> _test(BuildContext context) async {
-    await controller.testBeacon();
+    final error = await controller.testBeacon();
     if (!context.mounted) return;
-    showInfoSnack(context, 'Native beacon trigger sent');
+    if (error == null) {
+      showInfoSnack(context, 'Native beacon trigger sent');
+    } else {
+      showErrorSnack(context, error);
+    }
   }
 
   Future<void> _restoreSnapshot(BuildContext context) async {
@@ -402,9 +406,11 @@ class _ModeCard extends StatelessWidget {
                       ),
                     )
                     .toList(),
-                onChanged: (value) {
-                  if (value != null) controller.setMode(value);
-                },
+                onChanged: controller.sessionBusy
+                    ? null
+                    : (value) {
+                        if (value != null) controller.setMode(value);
+                      },
               ),
             ),
           ),
@@ -442,7 +448,7 @@ class _ModeCard extends StatelessWidget {
           Align(
             alignment: Alignment.centerRight,
             child: TextButton.icon(
-              onPressed: onEditTargets,
+              onPressed: controller.sessionBusy ? null : onEditTargets,
               icon: const Icon(Icons.tune, size: 18),
               label: const Text('Edit targets'),
             ),
@@ -597,7 +603,7 @@ class _TargetTile extends StatelessWidget {
           IconButton(
             visualDensity: VisualDensity.compact,
             tooltip: 'Move up',
-            onPressed: index == 0
+            onPressed: index == 0 || controller.sessionBusy
                 ? null
                 : () => controller.moveTarget(index, index - 1),
             icon: const Icon(Icons.keyboard_arrow_up, size: 19),
@@ -605,7 +611,9 @@ class _TargetTile extends StatelessWidget {
           IconButton(
             visualDensity: VisualDensity.compact,
             tooltip: 'Remove',
-            onPressed: () => controller.removeTargetAt(index),
+            onPressed: controller.sessionBusy
+                ? null
+                : () => controller.removeTargetAt(index),
             icon: const Icon(Icons.close, size: 18),
           ),
         ],
@@ -786,11 +794,13 @@ class _GpsCard extends StatelessWidget {
       subtitle: 'Phone GPS is sent to the radio with SET_POSITION.',
       trailing: Switch(
         value: controller.config.usePhoneGps,
-        onChanged: (value) {
-          controller.updateConfig(
-            controller.config.copyWith(usePhoneGps: value),
-          );
-        },
+        onChanged: controller.sessionBusy
+            ? null
+            : (value) {
+                controller.updateConfig(
+                  controller.config.copyWith(usePhoneGps: value),
+                );
+              },
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -867,7 +877,7 @@ class _StartPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final running = controller.isBeaconing;
-    final ready = controller.isConnected;
+    final ready = controller.radioReady;
     final busy = controller.busyStarting || controller.busyStopping;
     final seconds = status.secondsToNext;
     final progress =
@@ -977,6 +987,10 @@ class _StartPanel extends StatelessWidget {
               ],
             ),
           ),
+          if (controller.busyStarting) ...[
+            const SizedBox(height: 8),
+            TextButton(onPressed: onStop, child: const Text('Cancel start')),
+          ],
           const SizedBox(height: 14),
           Text(
             status.message,
@@ -1122,9 +1136,23 @@ class _SnapshotBanner extends StatelessWidget {
                 ),
                 Align(
                   alignment: Alignment.centerRight,
-                  child: TextButton(
-                    onPressed: controller.isConnected ? onRestore : null,
-                    child: const Text('Restore now'),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      TextButton(
+                        onPressed: controller.sessionBusy
+                            ? null
+                            : () => controller.discardPendingSnapshot(),
+                        child: const Text('Discard'),
+                      ),
+                      TextButton(
+                        onPressed:
+                            controller.radioReady && !controller.sessionBusy
+                            ? onRestore
+                            : null,
+                        child: const Text('Restore now'),
+                      ),
+                    ],
                   ),
                 ),
               ],

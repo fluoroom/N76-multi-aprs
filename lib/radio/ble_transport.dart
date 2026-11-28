@@ -125,7 +125,23 @@ class BleRadioTransport implements RadioTransport {
   Future<void> connect(RadioDevice device) async {
     if (_state == TransportState.connected) {
       await disconnect();
+    } else {
+      // A previous attempt or link may have left a GATT subscription and a
+      // characteristic pointing at another device.  Clear them before the new
+      // connection so a stale listener cannot mark the new link disconnected.
+      await _notifySubscription?.cancel();
+      _notifySubscription = null;
+      await _connectionSubscription?.cancel();
+      _connectionSubscription = null;
+      try {
+        await _bleDevice?.disconnect();
+      } catch (_) {
+        // Ignore stale device teardown.
+      }
     }
+    _bleDevice = null;
+    _tx = null;
+    _altTx = null;
     _device = device;
     _setState(TransportState.connecting);
     _intentionalDisconnect = false;
@@ -199,7 +215,7 @@ class BleRadioTransport implements RadioTransport {
 
       if (rx != null) {
         _notifySubscription = rx.onValueReceived.listen((value) {
-          if (value.isNotEmpty) {
+          if (value.isNotEmpty && !_dataController.isClosed) {
             _dataController.add(Uint8List.fromList(value));
           }
         });
@@ -209,12 +225,18 @@ class BleRadioTransport implements RadioTransport {
       _setState(TransportState.connected);
     } catch (error) {
       _setState(TransportState.disconnected);
+      await _notifySubscription?.cancel();
+      _notifySubscription = null;
+      await _connectionSubscription?.cancel();
+      _connectionSubscription = null;
       try {
         await _bleDevice?.disconnect();
       } catch (_) {
         // Best effort cleanup.
       }
       _bleDevice = null;
+      _tx = null;
+      _altTx = null;
       if (error is RadioTransportException) rethrow;
       throw RadioTransportException('BLE connection failed: $error');
     }
@@ -275,6 +297,7 @@ class BleRadioTransport implements RadioTransport {
     if (!_stateController.isClosed) _stateController.add(next);
   }
 
+  @override
   Future<void> dispose() async {
     await disconnect();
     await _stateController.close();

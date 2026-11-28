@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.1.2 — 2026-11-28
+
+Protocol and lifecycle corrections from a second vendor-APK audit.
+
+- `GET_DEV_INFO` now sends the required selector `[3]`.
+- `DO_PROG_FUNC sendLocation` matches the vendor 16-bit encoding `[0, 19]`
+  (was one byte).
+- Hidden VFO slots corrected to **252 = VFO1, 251 = VFO2** (was 253 for B).
+  They are excluded from the channel picker; manual frequencies are gated to
+  firmware 97+.
+- `SET_POSITION` speed is sent in **km/h**, matching the vendor encoder (was
+  knots).
+- Settings/BSS write paths now require a fresh strict read and never patch a
+  stale cache; BSS replies must be 46/50/52 bytes.
+- `WRITE_RF_CH` is verified by re-reading the channel; failed writes abort the
+  beacon instead of transmitting on the old frequency.
+- Snapshots persist whether VFOs belong to the session; old snapshots default
+  to not touching the VFOs on manual recovery.
+- Stop waits for the actual in-flight cycle and reconnect work before restoring.
+- Start is blocked while an unrestored snapshot exists; Discard is available.
+- Stable release signing from GitHub Actions secrets (existing debug-signed
+  installs must be uninstalled once).
+- Android service starts before GPS/radio writes, reports real readiness, is
+  non-sticky, and is stopped when the activity/engine is destroyed.
+- RFCOMM connects are generation-cancellable; read-stream startup and write
+  failures now tear the link down.
+- iOS CI builds use the tag/run version too.
+
 ## 0.1.1 — 2026-11-28
 
 Correction after vendor-APK inspection: data mode and automatic location

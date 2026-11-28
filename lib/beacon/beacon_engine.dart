@@ -38,8 +38,10 @@ class BeaconEngine {
   Timer? _ticker;
   bool _running = false;
   bool _busy = false;
+  bool _suspended = false;
   bool _noFixLogged = false;
   int _cycles = 0;
+  Future<void>? _cycleFuture;
 
   BeaconJob? get job => _job;
   RadioSnapshot? get snapshot => _snapshot;
@@ -64,6 +66,7 @@ class BeaconEngine {
 
     _job = job;
     _running = true;
+    _suspended = false;
     _noFixLogged = false;
     _cycles = 0;
     _set(
@@ -79,7 +82,9 @@ class BeaconEngine {
     );
 
     try {
-      _snapshot = await ops.captureSnapshot();
+      _snapshot = await ops.captureSnapshot(
+        restoreVfos: job.mode != BeaconMode.native,
+      );
       onSnapshotChanged?.call(_snapshot);
       _log('Configuration snapshot: ${_snapshot!.describe()}');
       await _prepare(job);
@@ -116,8 +121,18 @@ class BeaconEngine {
     }
   }
 
+  /// Temporarily stop starting new cycles while the radio link is being
+  /// rebuilt.  The current command queue is already serialized by RadioClient.
+  void suspend() {
+    _suspended = true;
+  }
+
+  void resume() {
+    _suspended = false;
+  }
+
   void _onTick(Timer timer) {
-    if (!_running) return;
+    if (!_running || _suspended) return;
     final next = status.value.nextCycleAt;
     if (next == null) return;
     final now = DateTime.now();
@@ -129,9 +144,25 @@ class BeaconEngine {
     }
   }
 
-  Future<void> runCycleNow() async {
-    if (!_running || _busy || _job == null) return;
-    final job = _job!;
+  Future<void> runCycleNow() {
+    if (!_running || _suspended || _busy || _job == null) {
+      return Future<void>.value();
+    }
+    final existing = _cycleFuture;
+    if (existing != null) return existing;
+    final future = _runCycle().catchError((Object error, StackTrace stack) {
+      _log('Cycle failed: $error', isError: true);
+    });
+    _cycleFuture = future;
+    future.whenComplete(() {
+      if (identical(_cycleFuture, future)) _cycleFuture = null;
+    });
+    return future;
+  }
+
+  Future<void> _runCycle() async {
+    final job = _job;
+    if (job == null) return;
     _busy = true;
     _set(
       busy: true,
@@ -376,13 +407,19 @@ class BeaconEngine {
       return;
     }
     _running = false;
+    _suspended = false;
     _ticker?.cancel();
     _ticker = null;
 
-    // Let an in-flight command finish so restore is queued cleanly after it.
-    final deadline = DateTime.now().add(const Duration(seconds: 12));
-    while (_busy && DateTime.now().isBefore(deadline)) {
-      await Future<void>.delayed(const Duration(milliseconds: 100));
+    // Wait for the actual cycle rather than a fixed deadline.  This prevents a
+    // late per-target write from landing after the restore.
+    final cycle = _cycleFuture;
+    if (cycle != null) {
+      try {
+        await cycle.timeout(const Duration(seconds: 30));
+      } on TimeoutException {
+        _log('Cycle did not stop within 30 s; restoring anyway', isError: true);
+      }
     }
 
     _set(

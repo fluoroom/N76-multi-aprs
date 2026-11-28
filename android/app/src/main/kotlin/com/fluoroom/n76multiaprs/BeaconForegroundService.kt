@@ -11,6 +11,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 
@@ -27,15 +28,24 @@ class BeaconForegroundService : Service() {
         const val ACTION_UPDATE = "com.fluoroom.n76multiaprs.UPDATE"
         const val ACTION_STOP = "com.fluoroom.n76multiaprs.STOP"
 
-        fun intent(context: Context, action: String, text: String): Intent =
-            Intent(context, BeaconForegroundService::class.java).apply {
-                this.action = action
-                putExtra("text", text)
-            }
+        @Volatile
+        var running = false
+
+        fun intent(
+            context: Context,
+            action: String,
+            text: String,
+            useLocationType: Boolean = false,
+        ): Intent = Intent(context, BeaconForegroundService::class.java).apply {
+            this.action = action
+            putExtra("text", text)
+            putExtra("useLocationType", useLocationType)
+        }
     }
 
     private var wakeLock: PowerManager.WakeLock? = null
     private var currentText = "Multi-beacon running"
+    private var useLocationType = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -45,7 +55,14 @@ class BeaconForegroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
+        if (intent == null) {
+            // A sticky restart has no Flutter engine/timers behind it; do not
+            // leave a lying notification and wake lock behind.
+            stopForegroundCompat()
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        when (intent.action) {
             ACTION_STOP -> {
                 stopForegroundCompat()
                 stopSelf()
@@ -53,20 +70,32 @@ class BeaconForegroundService : Service() {
             }
             ACTION_UPDATE -> {
                 currentText = intent.getStringExtra("text") ?: currentText
-                if (wakeLock?.isHeld != true) startForegroundCompat()
+                if (intent.hasExtra("useLocationType")) {
+                    useLocationType =
+                        intent.getBooleanExtra("useLocationType", useLocationType)
+                }
+                if (wakeLock?.isHeld != true) {
+                    if (!startForegroundCompat()) return START_NOT_STICKY
+                    acquireWakeLock()
+                }
                 updateNotification()
-                return START_STICKY
+                return START_NOT_STICKY
             }
             else -> {
-                currentText = intent?.getStringExtra("text") ?: currentText
-                startForegroundCompat()
+                currentText = intent.getStringExtra("text") ?: currentText
+                if (intent.hasExtra("useLocationType")) {
+                    useLocationType =
+                        intent.getBooleanExtra("useLocationType", false)
+                }
+                if (!startForegroundCompat()) return START_NOT_STICKY
                 acquireWakeLock()
-                return START_STICKY
+                return START_NOT_STICKY
             }
         }
     }
 
     override fun onDestroy() {
+        running = false
         releaseWakeLock()
         super.onDestroy()
     }
@@ -79,19 +108,31 @@ class BeaconForegroundService : Service() {
         super.onTaskRemoved(rootIntent)
     }
 
-    private fun startForegroundCompat() {
+    private fun startForegroundCompat(): Boolean {
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+            var flags = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+            if (useLocationType) {
+                flags = flags or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+            }
+            flags
         } else {
             0
         }
-        ServiceCompat.startForeground(
-            this,
-            NOTIFICATION_ID,
-            buildNotification(currentText),
-            type,
-        )
+        return try {
+            ServiceCompat.startForeground(
+                this,
+                NOTIFICATION_ID,
+                buildNotification(currentText),
+                type,
+            )
+            running = true
+            true
+        } catch (error: RuntimeException) {
+            Log.e("N76BeaconService", "startForeground failed", error)
+            running = false
+            stopSelf()
+            false
+        }
     }
 
     private fun stopForegroundCompat() {

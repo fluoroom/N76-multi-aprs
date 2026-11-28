@@ -2,6 +2,8 @@
 
 import 'dart:convert';
 
+import '../radio/radio_models.dart';
+
 enum BeaconMode {
   native(
     'Radio native',
@@ -82,6 +84,10 @@ class BeaconTarget {
     if (channelId == null || channelId! < 0 || channelId! > 254) {
       return 'Invalid channel number';
     }
+    if (isVfoSlotId(channelId!)) {
+      return 'Channels $kVfoChannelIdB and $kVfoChannelIdA are the hidden '
+          'keypad VFO slots, not beacon channels';
+    }
     return null;
   }
 
@@ -116,14 +122,19 @@ class BeaconTarget {
       BeaconTarget.fromJson(jsonDecode(value) as Map<String, dynamic>);
 
   @override
-  bool operator ==(Object other) =>
-      other is BeaconTarget &&
-      other.kind == kind &&
-      other.channelId == channelId &&
-      other.frequencyHz == frequencyHz;
+  bool operator ==(Object other) {
+    if (other is! BeaconTarget || other.kind != kind) return false;
+    // Channel targets are uniquely identified by channel id.  A channel
+    // added by number (no frequency) must deduplicate against the same
+    // channel loaded from the radio table (with a frequency).
+    if (kind == TargetKind.channel) return other.channelId == channelId;
+    return other.frequencyHz == frequencyHz;
+  }
 
   @override
-  int get hashCode => Object.hash(kind, channelId, frequencyHz);
+  int get hashCode => kind == TargetKind.channel
+      ? Object.hash(kind, channelId)
+      : Object.hash(kind, frequencyHz);
 }
 
 class BeaconJob {

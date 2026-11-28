@@ -9,9 +9,13 @@ import 'dart:typed_data';
 
 import 'gaia.dart';
 
+/// Vendor keypad-VFO slots: channel 252 is VFO1, channel 251 is VFO2.
 const int kVfoChannelIdA = 252;
-const int kVfoChannelIdB = 253;
+const int kVfoChannelIdB = 251;
 const int kMaxRadioChannels = 256;
+
+bool isVfoSlotId(int channelId) =>
+    channelId == kVfoChannelIdA || channelId == kVfoChannelIdB;
 
 /// Device information returned by GET_DEV_INFO.
 class RadioDevInfo {
@@ -161,7 +165,7 @@ class RadioBssSettings {
       RadioBssSettings(Uint8List.fromList(message.data));
 
   static Uint8List _normalize(Uint8List source) {
-    // Keep the exact wire length: older firmware answers with 12/30/46 bytes,
+    // Keep the exact wire length: firmware answers with 46/50/52 bytes,
     // current firmware with 52.  Only pad a wholly empty read so field access
     // is safe in tests and diagnostics.
     final out = Uint8List(source.length >= 4 ? source.length : 46);
@@ -356,7 +360,7 @@ class RadioPosition {
     required this.latitude,
     required this.longitude,
     this.altitudeMetres = 0,
-    this.speedKnots = 0,
+    this.speedKmh = 0,
     this.headingDegrees = 0,
     this.accuracyMetres = 0,
     DateTime? timeUtc,
@@ -365,7 +369,7 @@ class RadioPosition {
   final double latitude;
   final double longitude;
   final int altitudeMetres;
-  final int speedKnots;
+  final int speedKmh;
   final int headingDegrees;
   final int accuracyMetres;
   final DateTime timeUtc;
@@ -376,7 +380,7 @@ class RadioPosition {
       latitude: RadioBytes.i24(data, 0) / 60.0 / 500.0,
       longitude: RadioBytes.i24(data, 3) / 60.0 / 500.0,
       altitudeMetres: RadioBytes.u16(data, 6),
-      speedKnots: RadioBytes.u16(data, 8),
+      speedKmh: RadioBytes.u16(data, 8),
       headingDegrees: RadioBytes.u16(data, 10),
       timeUtc: DateTime.fromMillisecondsSinceEpoch(
         RadioBytes.u32(data, 12) * 1000,
@@ -393,7 +397,7 @@ class RadioPosition {
     RadioBytes.setU24(out, 0, latRaw);
     RadioBytes.setU24(out, 3, lonRaw);
     RadioBytes.setU16(out, 6, altitudeMetres.clamp(0, 0xFFFF));
-    RadioBytes.setU16(out, 8, speedKnots.clamp(0, 0xFFFF));
+    RadioBytes.setU16(out, 8, speedKmh.clamp(0, 0xFFFF));
     RadioBytes.setU16(out, 10, headingDegrees.clamp(0, 0xFFFF));
     RadioBytes.setU32(
       out,
@@ -456,6 +460,7 @@ class RadioSnapshot {
     required this.locationShareIntervalSeconds,
     required this.dataMode,
     required this.takenAt,
+    this.restoreVfos = false,
     this.vfoSlotA,
     this.vfoSlotB,
     this.radioId,
@@ -474,6 +479,11 @@ class RadioSnapshot {
 
   /// Data-mode (APRS/digital mode) state at snapshot time.
   final bool dataMode;
+
+  /// Whether the captured VFO A/B selection belongs to this app's session.
+  /// Native mode leaves the operator's VFOs alone, so recovery must not
+  /// restore stale VFO values for those snapshots.
+  final bool restoreVfos;
   final DateTime takenAt;
   final Uint8List? vfoSlotA;
   final Uint8List? vfoSlotB;
@@ -489,6 +499,7 @@ class RadioSnapshot {
     'doubleChannel': doubleChannel,
     'locationShareIntervalSeconds': locationShareIntervalSeconds,
     'dataMode': dataMode,
+    'restoreVfos': restoreVfos,
     'takenAt': takenAt.toIso8601String(),
     'vfoA': vfoSlotA == null ? null : base64Encode(vfoSlotA!),
     'vfoB': vfoSlotB == null ? null : base64Encode(vfoSlotB!),
@@ -518,6 +529,8 @@ class RadioSnapshot {
       doubleChannel: json['doubleChannel'] as int? ?? 0,
       locationShareIntervalSeconds: interval,
       dataMode: dataMode,
+      // Old snapshots did not record the mode; default to not touching VFOs.
+      restoreVfos: json['restoreVfos'] as bool? ?? false,
       takenAt:
           DateTime.tryParse(json['takenAt'] as String? ?? '') ?? DateTime.now(),
       vfoSlotA: bytes(json['vfoA']),
@@ -533,6 +546,7 @@ class RadioSnapshot {
         ? 'off'
         : '${locationShareIntervalSeconds}s';
     return 'A=${channelA + 1} B=${channelB + 1} dual=$doubleChannel '
-        'beacon=$beacon data=${dataMode ? 'on' : 'off'} share=$share';
+        'beacon=$beacon data=${dataMode ? 'on' : 'off'} share=$share '
+        '${restoreVfos ? 'vfos=restore' : 'vfos=keep'}';
   }
 }

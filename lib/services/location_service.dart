@@ -23,12 +23,23 @@ class LocationService {
       permission = await Geolocator.requestPermission();
     }
     if (permission == LocationPermission.denied ||
-        permission == LocationPermission.deniedForever) {
+        permission == LocationPermission.deniedForever ||
+        permission == LocationPermission.unableToDetermine) {
       lastError.value =
           'Location permission denied. Enable it in system settings.';
       return false;
     }
     return true;
+  }
+
+  /// Returns the last fix only when it is recent enough to describe the
+  /// current position.  A stale fix must never be transmitted as current.
+  Position? freshFix({Duration maxAge = const Duration(seconds: 90)}) {
+    final position = lastPosition.value;
+    if (position == null) return null;
+    final age = DateTime.now().difference(position.timestamp.toLocal());
+    if (age.isNegative || age > maxAge) return null;
+    return position;
   }
 
   Future<Position?> currentPosition() async {
@@ -40,6 +51,7 @@ class LocationService {
         ),
       );
       lastPosition.value = position;
+      lastError.value = null;
       return position;
     } catch (error) {
       // Fall back to the last known fix; stale is better than nothing.
@@ -85,8 +97,9 @@ class LocationService {
   }
 
   static RadioPosition toRadioPosition(Position position) {
-    final speedKnots = position.speed.isFinite && position.speed > 0
-        ? (position.speed * 1.943844).round()
+    // The vendor app sends speed in km/h in SET_POSITION (v4.b2.g), not knots.
+    final speedKmh = position.speed.isFinite && position.speed > 0
+        ? (position.speed * 3.6).round()
         : 0;
     return RadioPosition(
       latitude: position.latitude,
@@ -94,7 +107,7 @@ class LocationService {
       altitudeMetres: position.altitude.isFinite
           ? position.altitude.round()
           : 0,
-      speedKnots: speedKnots,
+      speedKmh: speedKmh,
       headingDegrees: position.heading.isFinite
           ? position.heading.round() % 360
           : 0,
@@ -105,8 +118,8 @@ class LocationService {
     );
   }
 
-  void dispose() {
-    stop();
+  Future<void> dispose() async {
+    await stop();
     lastPosition.dispose();
     lastError.dispose();
   }

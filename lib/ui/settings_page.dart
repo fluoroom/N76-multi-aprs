@@ -30,39 +30,45 @@ class SettingsPage extends StatelessWidget {
                       title: 'Interval',
                       subtitle: 'Wait between full cycles',
                       value: config.intervalLabel,
-                      onTap: () => _editInterval(context),
+                      onTap: controller.sessionBusy
+                          ? null
+                          : () => _editInterval(context),
                     ),
                     const Divider(),
                     _ValueTile(
                       title: 'Channel settle',
                       subtitle: 'Wait after WRITE_SETTINGS before triggering the beacon',
                       value: '${config.settleMs} ms',
-                      onTap: () => _editMilliseconds(
-                        context,
-                        title: 'Channel settle delay',
-                        current: config.settleMs,
-                        min: 300,
-                        max: 8000,
-                        onSaved: (value) => controller.updateConfig(
-                          config.copyWith(settleMs: value),
-                        ),
-                      ),
+                      onTap: controller.sessionBusy
+                          ? null
+                          : () => _editMilliseconds(
+                              context,
+                              title: 'Channel settle delay',
+                              current: config.settleMs,
+                              min: 300,
+                              max: 8000,
+                              onSaved: (value) => controller.updateConfig(
+                                config.copyWith(settleMs: value),
+                              ),
+                            ),
                     ),
                     const Divider(),
                     _ValueTile(
                       title: 'TX hold',
                       subtitle: 'Time reserved for the APRS transmission before moving on',
                       value: '${config.txMs} ms',
-                      onTap: () => _editMilliseconds(
-                        context,
-                        title: 'TX hold time',
-                        current: config.txMs,
-                        min: 800,
-                        max: 15000,
-                        onSaved: (value) => controller.updateConfig(
-                          config.copyWith(txMs: value),
-                        ),
-                      ),
+                      onTap: controller.sessionBusy
+                          ? null
+                          : () => _editMilliseconds(
+                              context,
+                              title: 'TX hold time',
+                              current: config.txMs,
+                              min: 800,
+                              max: 15000,
+                              onSaved: (value) => controller.updateConfig(
+                                config.copyWith(txMs: value),
+                              ),
+                            ),
                     ),
                     const Divider(),
                     SwitchListTile(
@@ -79,9 +85,11 @@ class SettingsPage extends StatelessWidget {
                         style: TextStyle(fontSize: 11),
                       ),
                       value: config.beaconOnStart,
-                      onChanged: (value) => controller.updateConfig(
-                        config.copyWith(beaconOnStart: value),
-                      ),
+                      onChanged: controller.sessionBusy
+                          ? null
+                          : (value) => controller.updateConfig(
+                              config.copyWith(beaconOnStart: value),
+                            ),
                     ),
                   ],
                 ),
@@ -106,9 +114,11 @@ class SettingsPage extends StatelessWidget {
                         style: TextStyle(fontSize: 11),
                       ),
                       value: config.usePhoneGps,
-                      onChanged: (value) => controller.updateConfig(
-                        config.copyWith(usePhoneGps: value),
-                      ),
+                      onChanged: controller.sessionBusy
+                          ? null
+                          : (value) => controller.updateConfig(
+                              config.copyWith(usePhoneGps: value),
+                            ),
                     ),
                     if (controller.lastFix != null)
                       Padding(
@@ -150,9 +160,11 @@ class SettingsPage extends StatelessWidget {
                         style: TextStyle(fontSize: 11),
                       ),
                       value: config.restoreOnStop,
-                      onChanged: (value) => controller.updateConfig(
-                        config.copyWith(restoreOnStop: value),
-                      ),
+                      onChanged: controller.sessionBusy
+                          ? null
+                          : (value) => controller.updateConfig(
+                              config.copyWith(restoreOnStop: value),
+                            ),
                     ),
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
@@ -186,25 +198,37 @@ class SettingsPage extends StatelessWidget {
                         controller.pendingSnapshot?.describe() ?? 'None',
                         style: const TextStyle(fontSize: 11),
                       ),
-                      trailing: TextButton(
-                        onPressed:
-                            controller.isConnected &&
-                                controller.pendingSnapshot != null
-                            ? () async {
-                                final error = await controller
-                                    .restorePendingSnapshot();
-                                if (!context.mounted) return;
-                                if (error == null) {
-                                  showInfoSnack(
-                                    context,
-                                    'Radio configuration restored',
-                                  );
-                                } else {
-                                  showErrorSnack(context, error);
-                                }
-                              }
-                            : null,
-                        child: const Text('Restore'),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          TextButton(
+                            onPressed: controller.sessionBusy
+                                ? null
+                                : () => controller.discardPendingSnapshot(),
+                            child: const Text('Discard'),
+                          ),
+                          TextButton(
+                            onPressed:
+                                controller.radioReady &&
+                                    !controller.sessionBusy &&
+                                    controller.pendingSnapshot != null
+                                ? () async {
+                                    final error = await controller
+                                        .restorePendingSnapshot();
+                                    if (!context.mounted) return;
+                                    if (error == null) {
+                                      showInfoSnack(
+                                        context,
+                                        'Radio configuration restored',
+                                      );
+                                    } else {
+                                      showErrorSnack(context, error);
+                                    }
+                                  }
+                                : null,
+                            child: const Text('Restore'),
+                          ),
+                        ],
                       ),
                     ),
                   ],
@@ -289,7 +313,7 @@ class SettingsPage extends StatelessWidget {
               ),
               const SizedBox(height: 16),
               OutlinedButton.icon(
-                onPressed: controller.isBeaconing
+                onPressed: controller.sessionBusy
                     ? null
                     : () => _confirmReset(context),
                 icon: const Icon(Icons.restart_alt, size: 18),
@@ -476,7 +500,7 @@ class _ValueTile extends StatelessWidget {
   final String title;
   final String subtitle;
   final String value;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -512,13 +536,19 @@ class _ValueTile extends StatelessWidget {
             const SizedBox(width: 10),
             Text(
               value,
-              style: const TextStyle(
-                color: kAccent,
+              style: TextStyle(
+                color: onTap == null ? const Color(0xFF6F838D) : kAccent,
                 fontWeight: FontWeight.w700,
                 fontSize: 12.5,
               ),
             ),
-            const Icon(Icons.chevron_right, size: 18, color: Color(0xFF657A85)),
+            Icon(
+              Icons.chevron_right,
+              size: 18,
+              color: onTap == null
+                  ? const Color(0xFF3D4B53)
+                  : const Color(0xFF657A85),
+            ),
           ],
         ),
       ),

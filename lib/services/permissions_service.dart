@@ -11,7 +11,9 @@ class PermissionResult {
 }
 
 class PermissionsService {
-  Future<PermissionResult> ensureRunPermissions() async {
+  Future<PermissionResult> ensureRunPermissions({
+    bool requireLocation = true,
+  }) async {
     if (kIsWeb) {
       return PermissionResult(
         false,
@@ -19,30 +21,36 @@ class PermissionsService {
       );
     }
 
-    final permissions = <Permission>[];
+    final required = <Permission>[];
     if (defaultTargetPlatform == TargetPlatform.android) {
-      permissions.addAll([
-        Permission.bluetoothScan,
-        Permission.bluetoothConnect,
-        Permission.locationWhenInUse,
-        Permission.notification,
-      ]);
+      required.addAll([Permission.bluetoothScan, Permission.bluetoothConnect]);
+      if (requireLocation) required.add(Permission.locationWhenInUse);
     } else if (defaultTargetPlatform == TargetPlatform.iOS) {
-      permissions.addAll([
-        Permission.bluetooth,
-        Permission.locationWhenInUse,
-        Permission.notification,
-      ]);
+      required.add(Permission.bluetooth);
+      if (requireLocation) required.add(Permission.locationWhenInUse);
     }
 
-    final results = await permissions.request();
+    // Notifications are useful for the foreground service but never block a
+    // radio session; Android still shows the FGS in the task manager.
+    final results = await [...required, Permission.notification].request();
     final denied = <String>[];
-    for (final entry in results.entries) {
-      if (!entry.value.isGranted) {
-        denied.add(entry.key.toString().split('.').last);
+    for (final permission in required) {
+      final status = results[permission] ?? await permission.status;
+      if (!status.isGranted) {
+        denied.add(permission.toString().split('.').last);
       }
     }
-    if (denied.isEmpty) return PermissionResult(true, 'Permissions granted');
+    if (denied.isEmpty) {
+      final notificationsDenied =
+          !(results[Permission.notification]?.isGranted ??
+              (await Permission.notification.status).isGranted);
+      return PermissionResult(
+        true,
+        notificationsDenied
+            ? 'Permissions granted (notifications off)'
+            : 'Permissions granted',
+      );
+    }
     return PermissionResult(false, 'Missing permissions: ${denied.join(', ')}');
   }
 

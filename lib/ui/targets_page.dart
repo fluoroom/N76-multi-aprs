@@ -66,6 +66,29 @@ class _TargetsPageState extends State<TargetsPage> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
       children: [
+        if (controller.sessionBusy)
+          Container(
+            margin: const EdgeInsets.only(bottom: 14),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: kAmber.withValues(alpha: 0.10),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: kAmber.withValues(alpha: 0.3)),
+            ),
+            child: const Row(
+              children: [
+                Icon(Icons.lock_clock, size: 18, color: kAmber),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Targets are locked while a beacon session is running. '
+                    'Stop the session to edit them.',
+                    style: TextStyle(color: kAmber, fontSize: 11.5),
+                  ),
+                ),
+              ],
+            ),
+          ),
         SectionCard(
           title: 'Order',
           subtitle:
@@ -128,7 +151,8 @@ class _TargetsPageState extends State<TargetsPage> {
               ),
               const SizedBox(width: 10),
               FilledButton(
-                onPressed: mode.supportsManualFrequency
+                onPressed:
+                    mode.supportsManualFrequency && !controller.sessionBusy
                     ? () => _addFrequency(context, controller)
                     : null,
                 child: const Text('Add'),
@@ -157,7 +181,9 @@ class _TargetsPageState extends State<TargetsPage> {
               ),
               const SizedBox(width: 10),
               FilledButton(
-                onPressed: () => _addChannelNumber(context, controller),
+                onPressed: controller.sessionBusy
+                    ? null
+                    : () => _addChannelNumber(context, controller),
                 child: const Text('Add'),
               ),
             ],
@@ -219,17 +245,19 @@ class _TargetsPageState extends State<TargetsPage> {
                   ),
                   const Spacer(),
                   TextButton.icon(
-                    onPressed: controller.isConnected
-                        ? () async {
-                            await controller.refreshChannels();
-                          }
-                        : () {
+                    onPressed: !controller.isConnected
+                        ? () {
                             Navigator.of(context).push(
                               MaterialPageRoute<void>(
                                 builder: (_) =>
                                     RadioPage(controller: controller),
                               ),
                             );
+                          }
+                        : controller.sessionBusy || controller.connecting
+                        ? null
+                        : () async {
+                            await controller.refreshChannels();
                           },
                     icon: Icon(
                       controller.isConnected ? Icons.refresh : Icons.bluetooth,
@@ -293,6 +321,13 @@ class _TargetsPageState extends State<TargetsPage> {
     final number = int.tryParse(_channelNumber.text.trim());
     if (number == null || number < 1 || number > 255) {
       showErrorSnack(context, 'Enter a channel number between 1 and 255');
+      return;
+    }
+    if (isVfoSlotId(number - 1)) {
+      showErrorSnack(
+        context,
+        'Channels $number/programmed slots are hidden keypad VFOs',
+      );
       return;
     }
     final target = BeaconTarget.channel(channelId: number - 1, channelName: '');
@@ -396,7 +431,7 @@ class _SelectedTargetTile extends StatelessWidget {
           IconButton(
             visualDensity: VisualDensity.compact,
             tooltip: 'Move up',
-            onPressed: index == 0
+            onPressed: index == 0 || controller.sessionBusy
                 ? null
                 : () => controller.moveTarget(index, index - 1),
             icon: const Icon(Icons.keyboard_arrow_up, size: 18),
@@ -404,7 +439,9 @@ class _SelectedTargetTile extends StatelessWidget {
           IconButton(
             visualDensity: VisualDensity.compact,
             tooltip: 'Move down',
-            onPressed: index >= controller.config.targets.length - 1
+            onPressed:
+                controller.sessionBusy ||
+                    index >= controller.config.targets.length - 1
                 ? null
                 : () => controller.moveTarget(index, index + 1),
             icon: const Icon(Icons.keyboard_arrow_down, size: 18),
@@ -412,7 +449,9 @@ class _SelectedTargetTile extends StatelessWidget {
           IconButton(
             visualDensity: VisualDensity.compact,
             tooltip: 'Remove',
-            onPressed: () => controller.removeTargetAt(index),
+            onPressed: controller.sessionBusy
+                ? null
+                : () => controller.removeTargetAt(index),
             icon: const Icon(Icons.close, size: 17),
           ),
         ],
@@ -437,14 +476,16 @@ class _ChannelRow extends StatelessWidget {
     final selected = controller.config.targets.contains(target);
     return InkWell(
       borderRadius: BorderRadius.circular(14),
-      onTap: () {
-        if (selected) {
-          final index = controller.config.targets.indexOf(target);
-          if (index >= 0) controller.removeTargetAt(index);
-        } else {
-          controller.addTarget(target);
-        }
-      },
+      onTap: controller.sessionBusy
+          ? null
+          : () {
+              if (selected) {
+                final index = controller.config.targets.indexOf(target);
+                if (index >= 0) controller.removeTargetAt(index);
+              } else {
+                controller.addTarget(target);
+              }
+            },
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         decoration: BoxDecoration(
@@ -558,6 +599,7 @@ class _MonitorChannelsCard extends StatelessWidget {
             value: first,
             targets: targets,
             exclude: null,
+            enabled: !controller.sessionBusy,
             onChanged: (value) => update(value, second),
           ),
           const SizedBox(height: 8),
@@ -566,6 +608,7 @@ class _MonitorChannelsCard extends StatelessWidget {
             value: second,
             targets: targets,
             exclude: first,
+            enabled: !controller.sessionBusy,
             onChanged: (value) => update(first, value),
           ),
         ],
@@ -581,6 +624,7 @@ class _MonitorDropdown extends StatelessWidget {
     required this.targets,
     required this.exclude,
     required this.onChanged,
+    this.enabled = true,
   });
 
   final String label;
@@ -588,6 +632,7 @@ class _MonitorDropdown extends StatelessWidget {
   final List<BeaconTarget> targets;
   final int? exclude;
   final ValueChanged<int?> onChanged;
+  final bool enabled;
 
   @override
   Widget build(BuildContext context) {
@@ -632,7 +677,7 @@ class _MonitorDropdown extends StatelessWidget {
                         ),
                       ),
                 ],
-                onChanged: onChanged,
+                onChanged: enabled ? onChanged : null,
               ),
             ),
           ),

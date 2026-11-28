@@ -2,6 +2,7 @@ package com.fluoroom.n76multiaprs
 
 import android.content.Intent
 import android.os.Build
+import android.util.Log
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -24,13 +25,19 @@ class MainActivity : FlutterActivity() {
                         this,
                         BeaconForegroundService.ACTION_START,
                         text,
+                        call.argument<Boolean>("location") ?: false,
                     )
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        ContextCompat.startForegroundService(this, intent)
-                    } else {
-                        startService(intent)
+                    try {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            ContextCompat.startForegroundService(this, intent)
+                        } else {
+                            startService(intent)
+                        }
+                        result.success(null)
+                    } catch (error: Exception) {
+                        Log.e("N76Main", "Could not start beacon service", error)
+                        result.error("SERVICE_START_FAILED", error.message, null)
                     }
-                    result.success(null)
                 }
                 "update" -> {
                     val text = call.argument<String>("text") ?: "Running"
@@ -38,16 +45,34 @@ class MainActivity : FlutterActivity() {
                         this,
                         BeaconForegroundService.ACTION_UPDATE,
                         text,
+                        call.argument<Boolean>("location") ?: false,
                     )
-                    startService(intent)
-                    result.success(null)
+                    try {
+                        startService(intent)
+                        result.success(null)
+                    } catch (error: Exception) {
+                        Log.e("N76Main", "Could not update beacon service", error)
+                        result.error("SERVICE_UPDATE_FAILED", error.message, null)
+                    }
                 }
+                "isRunning" -> result.success(BeaconForegroundService.running)
                 "stop" -> {
-                    stopService(Intent(this, BeaconForegroundService::class.java))
-                    result.success(null)
+                    try {
+                        stopService(Intent(this, BeaconForegroundService::class.java))
+                        result.success(null)
+                    } catch (error: Exception) {
+                        result.error("SERVICE_STOP_FAILED", error.message, null)
+                    }
                 }
                 else -> result.notImplemented()
             }
         }
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) {
+            stopService(Intent(this, BeaconForegroundService::class.java))
+        }
+        super.onDestroy()
     }
 }

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:n76_multi_aprs/beacon/beacon_models.dart';
 import 'package:n76_multi_aprs/radio/gaia.dart';
 import 'package:n76_multi_aprs/radio/radio_models.dart';
 
@@ -103,13 +104,35 @@ void main() {
     });
   });
 
+  group('BeaconTarget', () {
+    test('channel number and channel-table target deduplicate', () {
+      final byNumber = BeaconTarget.channel(channelId: 4, channelName: '');
+      final byTable = BeaconTarget.channel(
+        channelId: 4,
+        channelName: 'APRS',
+        frequencyHz: 144390000,
+      );
+      expect(byNumber, byTable);
+      expect(byNumber.hashCode, byTable.hashCode);
+      expect(
+        byNumber == BeaconTarget.channel(channelId: 5, channelName: ''),
+        isFalse,
+      );
+      expect(
+        BeaconTarget.frequency(hz: 144390000) ==
+            BeaconTarget.frequency(hz: 144390000),
+        isTrue,
+      );
+    });
+  });
+
   group('RadioPosition', () {
     test('round-trips negative coordinates and fields', () {
       final position = RadioPosition(
         latitude: -34.6037,
         longitude: -58.3816,
         altitudeMetres: 25,
-        speedKnots: 12,
+        speedKmh: 12,
         headingDegrees: 90,
         accuracyMetres: 8,
         timeUtc: DateTime.utc(2026, 11, 28, 3, 0, 0),
@@ -120,7 +143,7 @@ void main() {
       expect(decoded.latitude, closeTo(position.latitude, 0.0001));
       expect(decoded.longitude, closeTo(position.longitude, 0.0001));
       expect(decoded.altitudeMetres, 25);
-      expect(decoded.speedKnots, 12);
+      expect(decoded.speedKmh, 12);
       expect(decoded.headingDegrees, 90);
       expect(decoded.accuracyMetres, 8);
       expect(decoded.timeUtc, position.timeUtc);
@@ -157,6 +180,14 @@ void main() {
     });
   });
 
+  test('vendor keypad VFO slots are 252/VFO1 and 251/VFO2', () {
+    expect(kVfoChannelIdA, 252);
+    expect(kVfoChannelIdB, 251);
+    expect(isVfoSlotId(251), isTrue);
+    expect(isVfoSlotId(252), isTrue);
+    expect(isVfoSlotId(250), isFalse);
+  });
+
   group('RadioSnapshot', () {
     test('JSON round-trip', () {
       final snapshot = RadioSnapshot(
@@ -168,6 +199,7 @@ void main() {
         doubleChannel: 1,
         locationShareIntervalSeconds: 0,
         dataMode: true,
+        restoreVfos: true,
         takenAt: DateTime.utc(2026, 1, 2, 3, 4, 5),
         vfoSlotA: Uint8List.fromList(List.filled(25, 9)),
         radioId: 'AA:BB',
@@ -180,6 +212,7 @@ void main() {
       expect(decoded.doubleChannel, 1);
       expect(decoded.locationShareIntervalSeconds, 0);
       expect(decoded.dataMode, isTrue);
+      expect(decoded.restoreVfos, isTrue);
       expect(decoded.takenAt, snapshot.takenAt);
       expect(decoded.vfoSlotA, hasLength(25));
       expect(decoded.radioId, 'AA:BB');
@@ -200,6 +233,7 @@ void main() {
         'takenAt': '2026-01-01T00:00:00.000Z',
       });
       expect(decoded.dataMode, isTrue);
+      expect(decoded.restoreVfos, isFalse);
       expect(decoded.locationShareIntervalSeconds, 300);
     });
   });
