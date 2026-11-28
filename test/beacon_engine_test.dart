@@ -1,0 +1,272 @@
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:n76_multi_aprs/beacon/beacon_engine.dart';
+import 'package:n76_multi_aprs/beacon/beacon_models.dart';
+import 'package:n76_multi_aprs/radio/radio_models.dart';
+import 'package:n76_multi_aprs/radio/radio_ops.dart';
+
+class FakeRadioOps implements BeaconRadioOps {
+  final List<String> calls = [];
+  int triggers = 0;
+  RadioSnapshot? restored;
+  bool shareLocation = true;
+  bool connected = true;
+
+  @override
+  bool get isConnected => connected;
+
+  @override
+  Future<RadioSnapshot> captureSnapshot() async {
+    calls.add('snapshot');
+    return RadioSnapshot(
+      settingsPayload: Uint8List(25),
+      bssPayload: Uint8List(46),
+      autoShareLocCh: 0,
+      channelA: 3,
+      channelB: 4,
+      doubleChannel: 0,
+      shouldShareLocation: true,
+      takenAt: DateTime.utc(2026, 1, 1),
+    );
+  }
+
+  @override
+  Future<void> setShareLocation(bool enabled) async {
+    calls.add('share:$enabled');
+    shareLocation = enabled;
+  }
+
+  @override
+  Future<void> setBeaconChannelId(int? channelId) async {
+    calls.add('beacon:${channelId ?? -1}');
+  }
+
+  @override
+  Future<void> setDualWatch(bool enabled, {Vfo selected = Vfo.a}) async {
+    calls.add('dual:$enabled:${selected.name}');
+  }
+
+  @override
+  Future<void> selectVfo(Vfo vfo) async {
+    calls.add('select:${vfo.name}');
+  }
+
+  @override
+  Future<void> writeVfo(
+    Vfo vfo, {
+    int? channelId,
+    int? frequencyHz,
+    required bool dualWatch,
+    Vfo? select,
+  }) async {
+    calls.add(
+      'vfo:${vfo.name}:${channelId ?? 'f$frequencyHz'}:'
+      'dual=$dualWatch:sel=${select?.name ?? '-'}',
+    );
+  }
+
+  @override
+  Future<void> writeFrequencyToVfo(
+    Vfo vfo,
+    int frequencyHz, {
+    required bool dualWatch,
+    Vfo? select,
+  }) async {
+    calls.add(
+      'vfofreq:${vfo.name}:$frequencyHz:dual=$dualWatch:sel=${select?.name ?? '-'}',
+    );
+  }
+
+  @override
+  Future<void> sendPosition(RadioPosition position) async {
+    calls.add('position');
+  }
+
+  @override
+  Future<void> triggerBeacon() async {
+    calls.add('trigger');
+    triggers++;
+  }
+
+  @override
+  Future<void> restoreSnapshot(
+    RadioSnapshot snapshot, {
+    bool restoreVfos = true,
+  }) async {
+    calls.add('restore:vfos=$restoreVfos');
+    restored = snapshot;
+  }
+}
+
+BeaconTarget channel(int id) =>
+    BeaconTarget.channel(channelId: id, channelName: 'CH ${id + 1}');
+
+BeaconJob job({
+  required BeaconMode mode,
+  required List<BeaconTarget> targets,
+  List<BeaconTarget> monitors = const [],
+}) {
+  return BeaconJob(
+    mode: mode,
+    targets: targets,
+    monitorChannels: monitors,
+    intervalSeconds: 3600,
+    settleMs: 1,
+    txMs: 1,
+    beaconOnStart: false,
+    usePhoneGps: false,
+    restoreOnStop: true,
+  );
+}
+
+List<String> only(FakeRadioOps ops, String prefix) =>
+    ops.calls.where((call) => call.startsWith(prefix)).toList();
+
+void main() {
+  test('native mode switches the radio beacon channel per target', () async {
+    final ops = FakeRadioOps();
+    final engine = BeaconEngine(ops: ops, onLog: (_) {});
+    await engine.start(
+      job(mode: BeaconMode.native, targets: [channel(4), channel(12)]),
+    );
+    await engine.runCycleNow();
+
+    expect(only(ops, 'beacon:'), ['beacon:4', 'beacon:12']);
+    expect(ops.triggers, 2);
+    expect(only(ops, 'vfo:'), isEmpty);
+    expect(ops.shareLocation, isFalse);
+
+    await engine.stop();
+    expect(ops.calls.any((call) => call.startsWith('restore')), isTrue);
+    expect(ops.restored, isNotNull);
+    engine.dispose();
+  });
+
+  test('native + VFOs configures monitor VFOs once', () async {
+    final ops = FakeRadioOps();
+    final engine = BeaconEngine(ops: ops, onLog: (_) {});
+    await engine.start(
+      job(
+        mode: BeaconMode.nativeVfo,
+        targets: [channel(4), channel(12)],
+        monitors: [channel(1), channel(2)],
+      ),
+    );
+    expect(ops.calls, contains('vfo:a:1:dual=true:sel=a'));
+    expect(ops.calls, contains('vfo:b:2:dual=true:sel=b'));
+    expect(ops.calls, contains('select:a'));
+
+    await engine.runCycleNow();
+    expect(only(ops, 'beacon:'), ['beacon:4', 'beacon:12']);
+    expect(ops.triggers, 2);
+    await engine.stop();
+    engine.dispose();
+  });
+
+  test('native + VFOs keeps dual-watch off with one monitor', () async {
+    final ops = FakeRadioOps();
+    final engine = BeaconEngine(ops: ops, onLog: (_) {});
+    await engine.start(
+      job(
+        mode: BeaconMode.nativeVfo,
+        targets: [channel(4)],
+        monitors: [channel(1)],
+      ),
+    );
+    expect(ops.calls, contains('vfo:a:1:dual=false:sel=-'));
+    expect(ops.calls.where((c) => c.startsWith('vfo:b')), isEmpty);
+    await engine.stop();
+    engine.dispose();
+  });
+
+  test(
+    'single VFO loads each target and returns to the main channel',
+    () async {
+      final ops = FakeRadioOps();
+      final frequency = BeaconTarget.frequency(hz: 145390000);
+      final engine = BeaconEngine(ops: ops, onLog: (_) {});
+      await engine.start(
+        job(
+          mode: BeaconMode.singleVfo,
+          targets: [channel(4), channel(12), frequency],
+        ),
+      );
+      expect(ops.calls, contains('beacon:-1'));
+      await engine.runCycleNow();
+
+      expect(only(ops, 'vfo:a:'), [
+        'vfo:a:4:dual=false:sel=-',
+        'vfo:a:4:dual=false:sel=-',
+        'vfo:a:12:dual=false:sel=-',
+        'vfo:a:4:dual=false:sel=-',
+      ]);
+      expect(only(ops, 'vfofreq:a:'), ['vfofreq:a:145390000:dual=false:sel=-']);
+      expect(ops.triggers, 3);
+      await engine.stop();
+      engine.dispose();
+    },
+  );
+
+  test('dual VFO puts the third target in VFO B and stays selected', () async {
+    final ops = FakeRadioOps();
+    final frequency = BeaconTarget.frequency(hz: 145390000);
+    final engine = BeaconEngine(ops: ops, onLog: (_) {});
+    await engine.start(
+      job(
+        mode: BeaconMode.dualVfo,
+        targets: [channel(4), channel(12), frequency],
+      ),
+    );
+    await engine.runCycleNow();
+
+    expect(only(ops, 'vfo:'), [
+      'vfo:a:4:dual=true:sel=a',
+      'vfo:b:12:dual=true:sel=b',
+      'vfo:a:4:dual=true:sel=a',
+      'vfo:b:12:dual=true:sel=b',
+    ]);
+    expect(only(ops, 'vfofreq:'), ['vfofreq:b:145390000:dual=true:sel=b']);
+    expect(ops.triggers, 3);
+    expect(ops.calls.last, 'select:b');
+
+    await engine.stop();
+    engine.dispose();
+  });
+
+  test('stop restores the snapshot captured at start', () async {
+    final ops = FakeRadioOps();
+    final engine = BeaconEngine(ops: ops, onLog: (_) {});
+    await engine.start(job(mode: BeaconMode.native, targets: [channel(4)]));
+    await engine.stop();
+    expect(ops.calls, contains('restore:vfos=false'));
+    expect(ops.restored, isNotNull);
+    expect(ops.restored!.channelA, 3);
+    expect(ops.restored!.channelB, 4);
+    expect(ops.restored!.shouldShareLocation, isTrue);
+    engine.dispose();
+  });
+
+  test('rejects empty and invalid jobs', () async {
+    final ops = FakeRadioOps();
+    final engine = BeaconEngine(ops: ops, onLog: (_) {});
+    await expectLater(
+      engine.start(job(mode: BeaconMode.native, targets: const [])),
+      throwsA(isA<StateError>()),
+    );
+    await expectLater(
+      engine.start(
+        job(
+          mode: BeaconMode.native,
+          targets: [BeaconTarget.frequency(hz: 145390000)],
+        ),
+      ),
+      throwsA(isA<StateError>()),
+    );
+    await expectLater(
+      engine.start(job(mode: BeaconMode.dualVfo, targets: [channel(1)])),
+      throwsA(isA<StateError>()),
+    );
+    engine.dispose();
+  });
+}

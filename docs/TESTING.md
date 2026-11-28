@@ -1,0 +1,178 @@
+# Hardware validation plan
+
+The app compiles, unit tests pass, and the four sequencing strategies are
+covered by fake-radio tests. Nothing has been tried on a physical N76 yet.
+Please run these tests in order and send back the in-app log (Log → Share) for
+any step that differs.
+
+## 0. Prerequisites
+
+- Radio firmware version: `__________`
+- Android version / phone: `__________`
+- Radio APRS data already configured: callsign, SSID, symbol, comment, path.
+- A second receiver or SDR on the target frequency is useful but optional.
+- Make sure the radio is **not** connected to the vendor app while testing.
+
+## 1. Pairing and link
+
+1. Pair the N76 in Android Settings → Bluetooth.
+2. App → Bluetooth icon → **Classic** → Scan → Connect.
+
+**Expected:** model `VR-N76`, firmware shown, channel table loads, battery
+percentage appears.
+
+**If Classic fails:** note the error, switch to **BLE**, scan and connect. Record
+which transport worked. This decides the default for future builds.
+
+Log lines to look for:
+
+```
+Bluetooth link established
+Radio: VR-N76 firmware ...
+Settings read: A=… B=… dual=… beacon=…
+Loaded N configured channel records
+```
+
+## 2. Share-location OFF
+
+1. On the radio, note Settings → APRS → Share Location (or the Digital Mode
+   menu) before starting.
+2. Start a session with one target, interval 60 s.
+3. Watch the radio for at least 3–4 minutes.
+
+**Expected:** the share-location setting changes to OFF, and the radio does not
+auto-beacon on its own timer. Only the app-triggered beacons appear.
+
+**If the radio still auto-beacons:** this is the most important failure. Stop
+and report whether the setting visually changed and whether beacons correlate
+with the app's cycle.
+
+## 3. One native beacon
+
+1. Connect, stay on any channel.
+2. Radio screen → choose a known APRS channel.
+3. Tap **Send one native beacon now** in the app.
+
+**Expected:** the radio transmits once on the selected APRS channel; a nearby
+receiver/APRS-IS shows a position packet with the phone coordinates.
+
+If nothing transmits, check the log for:
+
+```
+Sent native APRS beacon trigger (DO_PROG_FUNC sendLocation)
+```
+
+and whether the radio's PTT/TX indicator moved.
+
+## 4. Native multi-beacon
+
+1. Add three saved APRS channels as targets.
+2. Mode: **Radio native**, interval 60 s, start.
+3. Let two full cycles run.
+
+**Expected:** each cycle sends three beacons, one per channel, and the radio's
+beacon-channel setting advances in the log:
+
+```
+Beacon channel -> CH 12
+…
+Beacon channel -> CH 15
+```
+
+The operator's VFO/voice channel must not be changed by the app.
+
+## 5. Single VFO
+
+1. Mode: **Single VFO**.
+2. Targets: two saved channels + one manual frequency (e.g. `144.390`).
+3. Start, let one cycle finish.
+
+**Expected:** VFO A moves to each target, transmits, then returns to the first
+target. The radio ends on the main channel. Log:
+
+```
+VFO A -> CH 12
+…
+Returning VFO A to CH 12
+```
+
+## 6. Dual VFO
+
+1. Mode: **Dual VFO**.
+2. Targets: two saved channels + one manual frequency.
+3. Start.
+
+**Expected:** VFO A = target 1, VFO B = target 2, then VFO B is retuned to the
+third target. VFO B is selected at the end; VFO A keeps target 1. Dual-watch is
+on.
+
+## 7. Native + VFOs
+
+1. Mode: **Native + VFOs**.
+2. Targets: any saved channels.
+3. Monitor channels: one target first, then two targets.
+
+**Expected with one monitor:** VFO A holds the monitor channel and dual-watch is
+off. With two: VFO A+B and dual-watch on. The APRS channel still moves per
+target.
+
+## 8. Restore
+
+1. Before starting, write down:
+   - beacon channel (`CURRENT` or CH n),
+   - VFO A/B channel numbers,
+   - dual-watch state,
+   - share-location state.
+2. Start a session, let one cycle run.
+3. Tap **STOP**.
+
+**Expected:** the four values above return to the recorded state. The log shows
+`Radio configuration restored`. APRS callsign/comment/icon are unchanged.
+
+If the app is killed instead of stopped, reconnect and use the home banner
+**Restore now**.
+
+## 9. Phone GPS accuracy
+
+1. Put the phone outdoors with a clear sky view.
+2. Compare the APRS position on aprs.fi or the radio screen with the phone.
+3. Walk/drive a short distance.
+
+**Expected:** coordinates within a few tens of metres; speed and heading update
+on subsequent beacons. Altitude may be less accurate.
+
+## 10. Background / screen off
+
+1. Start a 60 s session with two targets.
+2. Turn the screen off and leave the phone alone for 10–15 minutes.
+3. Check the APRS-IS track or a local receiver.
+
+**Expected:** beacons continue at the configured interval. The ongoing
+notification stays visible.
+
+If it stops, disable battery optimization for N76 Multi APRS and repeat. Record
+the phone vendor/model — OEM task killers are the usual cause.
+
+## 11. Failure handling
+
+- Turn the radio off mid-session, wait 30 s, turn it on.
+
+**Expected:** the app logs the disconnect and retries every 5 s. After the radio
+reconnects, the next cycle continues and share-location is set to OFF again.
+
+- Walk out of Bluetooth range and back.
+
+**Expected:** same reconnect behavior.
+
+## 12. What to send back
+
+For each failure:
+
+1. Phone model + Android version.
+2. Radio model + firmware.
+3. Mode + target list + interval.
+4. The in-app log (Log → Share), especially the `TX`/`RX` hex lines if verbose
+   logging was on.
+5. What the radio screen showed (channel, share-location, VFO A/B, TX LED).
+
+Open issues and assumptions are tracked in [`../questions.md`](../questions.md).

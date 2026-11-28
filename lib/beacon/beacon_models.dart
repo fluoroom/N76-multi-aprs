@@ -1,0 +1,230 @@
+// Beacon configuration and runtime state.
+
+import 'dart:convert';
+
+enum BeaconMode {
+  native(
+    'Radio native',
+    'Switches the radio APRS/beacon channel for every target. Does not touch '
+        'your VFOs; one APRS channel is monitored at a time.',
+  ),
+  nativeVfo(
+    'Native + VFOs',
+    'Beacons through the radio APRS channel while VFO A/B monitor up to two '
+        'extra channels. No extra VFO when only two channels are watched.',
+  ),
+  singleVfo(
+    'Single VFO',
+    'APRS channel = CURRENT. VFO A is switched to each beacon target and '
+        'returned to the main channel after the cycle.',
+  ),
+  dualVfo(
+    'Dual VFO',
+    'APRS channel = CURRENT. VFO A and B are both used, dual-watch is on, and '
+        'VFO B stays selected at the end of the cycle.',
+  );
+
+  const BeaconMode(this.label, this.description);
+
+  final String label;
+  final String description;
+
+  bool get supportsManualFrequency =>
+      this == BeaconMode.singleVfo || this == BeaconMode.dualVfo;
+
+  bool get usesNativeBeaconChannel =>
+      this == BeaconMode.native || this == BeaconMode.nativeVfo;
+
+  bool get requiresTwoTargets => this == BeaconMode.dualVfo;
+}
+
+enum TargetKind { channel, frequency }
+
+class BeaconTarget {
+  BeaconTarget.channel({
+    required this.channelId,
+    required this.channelName,
+    this.frequencyHz,
+  }) : kind = TargetKind.channel;
+
+  BeaconTarget.frequency({required int hz, String? name})
+    : kind = TargetKind.frequency,
+      channelId = null,
+      channelName = name ?? '',
+      frequencyHz = hz;
+
+  final TargetKind kind;
+
+  /// Zero-based protocol channel id for saved channels.
+  final int? channelId;
+  final String channelName;
+  final int? frequencyHz;
+
+  bool get isChannel => kind == TargetKind.channel;
+
+  String get label {
+    if (kind == TargetKind.channel) {
+      final number = channelId == null ? '?' : '${channelId! + 1}';
+      final name = channelName.trim();
+      return name.isEmpty ? 'CH $number' : 'CH $number · $name';
+    }
+    final hz = frequencyHz ?? 0;
+    return '${(hz / 1000000).toStringAsFixed(4)} MHz';
+  }
+
+  String get shortLabel =>
+      kind == TargetKind.channel ? 'CH ${(channelId ?? 0) + 1}' : label;
+
+  String? get autoShareChannelError {
+    if (kind == TargetKind.frequency) {
+      return 'Manual frequencies need Single VFO or Dual VFO mode';
+    }
+    if (channelId == null || channelId! < 0 || channelId! > 254) {
+      return 'Invalid channel number';
+    }
+    return null;
+  }
+
+  Map<String, dynamic> toJson() => {
+    'kind': kind.name,
+    'channelId': channelId,
+    'channelName': channelName,
+    'frequencyHz': frequencyHz,
+  };
+
+  factory BeaconTarget.fromJson(Map<String, dynamic> json) {
+    final kind = TargetKind.values.firstWhere(
+      (value) => value.name == json['kind'],
+      orElse: () => TargetKind.channel,
+    );
+    if (kind == TargetKind.frequency) {
+      return BeaconTarget.frequency(
+        hz: json['frequencyHz'] as int? ?? 0,
+        name: json['channelName'] as String?,
+      );
+    }
+    return BeaconTarget.channel(
+      channelId: json['channelId'] as int? ?? 0,
+      channelName: json['channelName'] as String? ?? '',
+      frequencyHz: json['frequencyHz'] as int?,
+    );
+  }
+
+  String encode() => jsonEncode(toJson());
+
+  static BeaconTarget decode(String value) =>
+      BeaconTarget.fromJson(jsonDecode(value) as Map<String, dynamic>);
+
+  @override
+  bool operator ==(Object other) =>
+      other is BeaconTarget &&
+      other.kind == kind &&
+      other.channelId == channelId &&
+      other.frequencyHz == frequencyHz;
+
+  @override
+  int get hashCode => Object.hash(kind, channelId, frequencyHz);
+}
+
+class BeaconJob {
+  BeaconJob({
+    required this.mode,
+    required this.targets,
+    required this.monitorChannels,
+    required this.intervalSeconds,
+    required this.settleMs,
+    required this.txMs,
+    required this.beaconOnStart,
+    required this.usePhoneGps,
+    required this.restoreOnStop,
+  });
+
+  final BeaconMode mode;
+  final List<BeaconTarget> targets;
+
+  /// Extra monitor channels for [BeaconMode.nativeVfo], max two.
+  final List<BeaconTarget> monitorChannels;
+  final int intervalSeconds;
+  final int settleMs;
+  final int txMs;
+  final bool beaconOnStart;
+  final bool usePhoneGps;
+  final bool restoreOnStop;
+}
+
+enum BeaconPhase {
+  idle,
+  preparing,
+  waiting,
+  switching,
+  transmitting,
+  restoring,
+  stopped,
+  error,
+}
+
+class BeaconStatus {
+  const BeaconStatus({
+    this.running = false,
+    this.busy = false,
+    this.phase = BeaconPhase.idle,
+    this.targetIndex = 0,
+    this.targetCount = 0,
+    this.nextCycleAt,
+    this.message = 'Idle',
+    this.lastError,
+    this.cycles = 0,
+  });
+
+  final bool running;
+  final bool busy;
+  final BeaconPhase phase;
+  final int targetIndex;
+  final int targetCount;
+  final DateTime? nextCycleAt;
+  final String message;
+  final String? lastError;
+  final int cycles;
+
+  BeaconStatus copyWith({
+    bool? running,
+    bool? busy,
+    BeaconPhase? phase,
+    int? targetIndex,
+    int? targetCount,
+    DateTime? nextCycleAt,
+    bool clearNextCycle = false,
+    String? message,
+    String? lastError,
+    bool clearError = false,
+    int? cycles,
+  }) {
+    return BeaconStatus(
+      running: running ?? this.running,
+      busy: busy ?? this.busy,
+      phase: phase ?? this.phase,
+      targetIndex: targetIndex ?? this.targetIndex,
+      targetCount: targetCount ?? this.targetCount,
+      nextCycleAt: clearNextCycle ? null : (nextCycleAt ?? this.nextCycleAt),
+      message: message ?? this.message,
+      lastError: clearError ? null : (lastError ?? this.lastError),
+      cycles: cycles ?? this.cycles,
+    );
+  }
+
+  int? get secondsToNext {
+    final at = nextCycleAt;
+    if (at == null) return null;
+    final seconds = at.difference(DateTime.now()).inSeconds;
+    return seconds < 0 ? 0 : seconds;
+  }
+}
+
+class BeaconLogEntry {
+  BeaconLogEntry(this.message, {this.isError = false, DateTime? time})
+    : time = time ?? DateTime.now();
+
+  final String message;
+  final bool isError;
+  final DateTime time;
+}

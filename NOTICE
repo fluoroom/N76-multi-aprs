@@ -1,0 +1,14 @@
+N76 Multi APRS
+Copyright 2026 fluoroom
+
+This application speaks the Benshi/VR-N76 radio control protocol documented
+and implemented by the HTCommander project:
+  https://github.com/Ylianst/HTCommander
+  Copyright 2026 Ylian Saint-Hilaire
+  Licensed under the Apache License, Version 2.0.
+
+The Android RFCOMM transport and protocol field layouts are adapted from
+HTCommander. HTCommander is not affiliated with this application.
+
+This product is not affiliated with, endorsed by, or sponsored by VGC, Vero,
+Benshi, BTech, or Radioddity.
