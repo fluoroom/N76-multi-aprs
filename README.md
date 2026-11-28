@@ -80,8 +80,9 @@ restored from the home banner or the radio screen after reconnecting.
 
 ### Android
 
-Download the APK from a `v*` tag build in **Actions → Build → Artifacts**, or
-from the generated GitHub Release, then:
+Download the APK from the
+[latest release](https://github.com/fluoroom/N76-multi-aprs/releases/tag/v0.1.0)
+or from **Actions → Build → Artifacts**, then:
 
 ```bash
 adb install -r n76-multi-aprs-v0.1.0.apk

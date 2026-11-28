@@ -1,5 +1,8 @@
 # Questions for the radio owner
 
+**v0.1.0 is built and published:** https://github.com/fluoroom/N76-multi-aprs/releases/tag/v0.1.0
+(Android APK + unsigned iOS app). The CI Android and iOS jobs both passed.
+
 Quick answers can be typed next to each item, or just reply in chat with the
 numbers. The app currently uses the **default/assumption** line when nothing is
 answered. Critical items are marked **P0** — these decide whether the core
