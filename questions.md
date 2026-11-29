@@ -1,6 +1,6 @@
 # Questions for the radio owner
 
-**v0.1.4 is built and published:** https://github.com/fluoroom/N76-multi-aprs/releases/tag/v0.1.4
+**v0.1.5 is built and published:** https://github.com/fluoroom/N76-multi-aprs/releases/tag/v0.1.5
 (Android APK + unsigned iOS app).
 
 **Correction in 0.1.2:** Data mode (the radio's APRS/digital mode) and automatic
@@ -213,6 +213,17 @@ Answer: `__________`
 
 Answer: `__________`
 
+### Q19. Does the per-VFO TX power setting encode HIGH=0, MID=1, LOW=2?
+
+- Test: set a target’s bolt menu to LOW/MID/HIGH, use Single VFO, and watch the
+  radio’s TX power.
+- **Assumption:** vendor settings fields `vfo1_tx_powerX` / `vfo2_tx_powerX`
+  use 0/1/2 for HIGH/MID/LOW. The app verifies the read-back and aborts if the
+  radio reports a different value. Overrides are not restored on Stop.
+- Native modes ignore the override and use the saved channel’s power.
+
+Answer: `__________`
+
 ---
 
 ## P0 smoke test (copy/paste when reporting)
@@ -230,5 +241,6 @@ Q3 APRS receive while on VFO:
 Q4 writes persist / NVRAM:
 Q5 slots 252/251:
 Q6 dual-watch:
+TX power override HIGH/MID/LOW:
 Anything unexpected:
 ```

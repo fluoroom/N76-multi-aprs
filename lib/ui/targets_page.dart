@@ -137,6 +137,17 @@ class _TargetsPageState extends State<TargetsPage> {
                     style: TextStyle(color: kAmber, fontSize: 11.5),
                   ),
                 ),
+              if (targets.isNotEmpty)
+                const Padding(
+                  padding: EdgeInsets.only(top: 8),
+                  child: Text(
+                    'TX power is forced when a target is loaded into a VFO. '
+                    'Native modes use the saved channel power. It is left at '
+                    'the last forced level, not restored at stop. The bolt '
+                    'menu sets it per target.',
+                    style: TextStyle(color: Color(0xFF81949E), fontSize: 11),
+                  ),
+                ),
             ],
           ),
         ),
@@ -440,7 +451,7 @@ class _SelectedTargetTile extends StatelessWidget {
                 ),
                 Text(
                   '${target.isChannel ? 'Saved channel' : 'Manual frequency'}'
-                  '$monitorTag',
+                  ' · TX ${target.txPowerLabel}$monitorTag',
                   style: const TextStyle(
                     color: Color(0xFF7B8F99),
                     fontSize: 10,
@@ -448,6 +459,36 @@ class _SelectedTargetTile extends StatelessWidget {
                 ),
               ],
             ),
+          ),
+          PopupMenuButton<TxPower?>(
+            tooltip: 'TX power when loaded into a VFO',
+            enabled: !controller.sessionBusy,
+            icon: const Icon(Icons.bolt, size: 18),
+            onSelected: (value) => controller.setTargetTxPower(index, value),
+            itemBuilder: (context) => [
+              PopupMenuItem<TxPower?>(
+                value: null,
+                child: Text(
+                  target.isChannel ? 'Channel saved power' : 'High (default)',
+                ),
+              ),
+              for (final power in TxPower.values)
+                PopupMenuItem<TxPower?>(
+                  value: power,
+                  child: Row(
+                    children: [
+                      Icon(
+                        target.txPower == power
+                            ? Icons.radio_button_checked
+                            : Icons.radio_button_unchecked,
+                        size: 16,
+                      ),
+                      const SizedBox(width: 8),
+                      Text(power.label),
+                    ],
+                  ),
+                ),
+            ],
           ),
           IconButton(
             visualDensity: VisualDensity.compact,

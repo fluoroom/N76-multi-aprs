@@ -368,6 +368,7 @@ class BeaconEngine {
         channelId: target.channelId,
         dualWatch: dualWatch,
         select: select,
+        txPower: target.txPower,
       );
     } else {
       await ops.writeFrequencyToVfo(
@@ -375,6 +376,7 @@ class BeaconEngine {
         target.frequencyHz ?? 0,
         dualWatch: dualWatch,
         select: select,
+        txPower: target.txPower,
       );
     }
   }

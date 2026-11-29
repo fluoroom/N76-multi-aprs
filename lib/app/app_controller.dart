@@ -764,6 +764,13 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setTargetTxPower(int index, TxPower? power) {
+    if (index < 0 || index >= config.targets.length) return;
+    final next = [...config.targets];
+    next[index] = next[index].withTxPower(power);
+    setTargets(next);
+  }
+
   void addTarget(BeaconTarget target) {
     if (config.targets.contains(target)) return;
     setTargets([...config.targets, target]);

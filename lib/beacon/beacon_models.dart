@@ -71,9 +71,10 @@ class BeaconTarget {
     required this.channelId,
     required this.channelName,
     this.frequencyHz,
+    this.txPower,
   }) : kind = TargetKind.channel;
 
-  BeaconTarget.frequency({required int hz, String? name})
+  BeaconTarget.frequency({required int hz, String? name, this.txPower})
     : kind = TargetKind.frequency,
       channelId = null,
       channelName = name ?? '',
@@ -86,7 +87,26 @@ class BeaconTarget {
   final String channelName;
   final int? frequencyHz;
 
+  /// Optional forced TX power when this target is loaded into a VFO.
+  /// Null keeps the saved channel's power (High for a manual frequency).
+  final TxPower? txPower;
+
   bool get isChannel => kind == TargetKind.channel;
+
+  String get txPowerLabel => txPower?.label ?? (isChannel ? 'CHANNEL' : 'HIGH');
+
+  BeaconTarget withTxPower(TxPower? value) => isChannel
+      ? BeaconTarget.channel(
+          channelId: channelId!,
+          channelName: channelName,
+          frequencyHz: frequencyHz,
+          txPower: value,
+        )
+      : BeaconTarget.frequency(
+          hz: frequencyHz ?? 0,
+          name: channelName,
+          txPower: value,
+        );
 
   String get label {
     if (kind == TargetKind.channel) {
@@ -120,7 +140,16 @@ class BeaconTarget {
     'channelId': channelId,
     'channelName': channelName,
     'frequencyHz': frequencyHz,
+    'txPower': txPower?.name,
   };
+
+  static TxPower? _txPowerFromJson(Object? raw) {
+    if (raw is! String) return null;
+    for (final value in TxPower.values) {
+      if (value.name == raw) return value;
+    }
+    return null;
+  }
 
   factory BeaconTarget.fromJson(Map<String, dynamic> json) {
     final kind = TargetKind.values.firstWhere(
@@ -131,12 +160,14 @@ class BeaconTarget {
       return BeaconTarget.frequency(
         hz: json['frequencyHz'] as int? ?? 0,
         name: json['channelName'] as String?,
+        txPower: _txPowerFromJson(json['txPower']),
       );
     }
     return BeaconTarget.channel(
       channelId: json['channelId'] as int? ?? 0,
       channelName: json['channelName'] as String? ?? '',
       frequencyHz: json['frequencyHz'] as int?,
+      txPower: _txPowerFromJson(json['txPower']),
     );
   }
 

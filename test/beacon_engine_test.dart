@@ -63,10 +63,12 @@ class FakeRadioOps implements BeaconRadioOps {
     int? frequencyHz,
     required bool dualWatch,
     Vfo? select,
+    TxPower? txPower,
   }) async {
     calls.add(
       'vfo:${vfo.name}:${channelId ?? 'f$frequencyHz'}:'
-      'dual=$dualWatch:sel=${select?.name ?? '-'}',
+      'dual=$dualWatch:sel=${select?.name ?? '-'}:'
+      'tx=${txPower?.label ?? '-'}',
     );
   }
 
@@ -76,9 +78,11 @@ class FakeRadioOps implements BeaconRadioOps {
     int frequencyHz, {
     required bool dualWatch,
     Vfo? select,
+    TxPower? txPower,
   }) async {
     calls.add(
-      'vfofreq:${vfo.name}:$frequencyHz:dual=$dualWatch:sel=${select?.name ?? '-'}',
+      'vfofreq:${vfo.name}:$frequencyHz:dual=$dualWatch:'
+      'sel=${select?.name ?? '-'}:tx=${txPower?.label ?? '-'}',
     );
   }
 
@@ -176,8 +180,8 @@ void main() {
         monitors: [channel(1), channel(2)],
       ),
     );
-    expect(ops.calls, contains('vfo:a:1:dual=true:sel=a'));
-    expect(ops.calls, contains('vfo:b:2:dual=true:sel=b'));
+    expect(ops.calls, contains('vfo:a:1:dual=true:sel=a:tx=-'));
+    expect(ops.calls, contains('vfo:b:2:dual=true:sel=b:tx=-'));
     expect(ops.calls, contains('select:a'));
 
     await engine.runCycleNow();
@@ -191,6 +195,23 @@ void main() {
     engine.dispose();
   });
 
+  test(
+    'VFO modes pass a target TX power override into the VFO write',
+    () async {
+      final ops = FakeRadioOps();
+      final engine = BeaconEngine(ops: ops, onLog: (_) {});
+      final target = BeaconTarget.channel(
+        channelId: 4,
+        channelName: 'APRS',
+        txPower: TxPower.low,
+      );
+      await engine.start(job(mode: BeaconMode.singleVfo, targets: [target]));
+      expect(ops.calls, contains('vfo:a:4:dual=false:sel=-:tx=LOW'));
+      await engine.stop();
+      engine.dispose();
+    },
+  );
+
   test('native + VFOs keeps dual-watch off with one monitor', () async {
     final ops = FakeRadioOps();
     final engine = BeaconEngine(ops: ops, onLog: (_) {});
@@ -201,7 +222,7 @@ void main() {
         monitors: [channel(1)],
       ),
     );
-    expect(ops.calls, contains('vfo:a:1:dual=false:sel=-'));
+    expect(ops.calls, contains('vfo:a:1:dual=false:sel=-:tx=-'));
     expect(ops.calls.where((c) => c.startsWith('vfo:b')), isEmpty);
     await engine.stop();
     engine.dispose();
@@ -223,12 +244,14 @@ void main() {
       await engine.runCycleNow();
 
       expect(only(ops, 'vfo:a:'), [
-        'vfo:a:4:dual=false:sel=-',
-        'vfo:a:4:dual=false:sel=-',
-        'vfo:a:12:dual=false:sel=-',
-        'vfo:a:4:dual=false:sel=-',
+        'vfo:a:4:dual=false:sel=-:tx=-',
+        'vfo:a:4:dual=false:sel=-:tx=-',
+        'vfo:a:12:dual=false:sel=-:tx=-',
+        'vfo:a:4:dual=false:sel=-:tx=-',
       ]);
-      expect(only(ops, 'vfofreq:a:'), ['vfofreq:a:145390000:dual=false:sel=-']);
+      expect(only(ops, 'vfofreq:a:'), [
+        'vfofreq:a:145390000:dual=false:sel=-:tx=-',
+      ]);
       expect(ops.triggers, 3);
       await engine.stop();
       engine.dispose();
@@ -248,12 +271,12 @@ void main() {
     await engine.runCycleNow();
 
     expect(only(ops, 'vfo:'), [
-      'vfo:a:4:dual=true:sel=a',
-      'vfo:b:12:dual=true:sel=b',
-      'vfo:a:4:dual=true:sel=a',
-      'vfo:b:12:dual=true:sel=b',
+      'vfo:a:4:dual=true:sel=a:tx=-',
+      'vfo:b:12:dual=true:sel=b:tx=-',
+      'vfo:a:4:dual=true:sel=a:tx=-',
+      'vfo:b:12:dual=true:sel=b:tx=-',
     ]);
-    expect(only(ops, 'vfofreq:'), ['vfofreq:b:145390000:dual=true:sel=b']);
+    expect(only(ops, 'vfofreq:'), ['vfofreq:b:145390000:dual=true:sel=b:tx=-']);
     expect(ops.triggers, 3);
     expect(ops.calls.last, 'select:b');
 

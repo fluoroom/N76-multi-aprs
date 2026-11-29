@@ -43,6 +43,17 @@ Dual VFO requires at least two targets. Native modes cannot beacon a manual
 frequency because the radio's beacon-channel setting only accepts a channel
 number; use Single/Dual VFO for those.
 
+### Per-target TX power override
+
+Each target can force **HIGH**, **MID** or **LOW** transmit power when it is
+loaded into a VFO. Open **Targets**, tap the bolt menu on a target, and choose a
+level. The default is **CHANNEL** = leave the radio's current VFO power alone.
+The override is applied to the radio's per-VFO power field at load time; it is
+**not snapshotted or restored**, so the last forced level remains after Stop.
+Native modes do not load targets into a VFO and therefore use the radio's saved
+channel power. If the radio refuses the requested level, the session stops with
+a clear error instead of transmitting at an unexpected power.
+
 ## Phone GPS server
 
 - Requests location permission and keeps a foreground GPS stream while a
@@ -85,13 +96,13 @@ restored from the home banner or the radio screen after reconnecting.
 ### Android
 
 Download the APK from the
-[latest release](https://github.com/fluoroom/N76-multi-aprs/releases/tag/v0.1.4)
+[latest release](https://github.com/fluoroom/N76-multi-aprs/releases/tag/v0.1.5)
 or from **Actions → Build → Artifacts**, then:
 
 ```bash
 # If coming from debug-signed v0.1.0/v0.1.1, uninstall once.
 adb uninstall com.fluoroom.n76multiaprs
-adb install n76-multi-aprs-v0.1.4.apk
+adb install n76-multi-aprs-v0.1.5.apk
 ```
 
 Tagged builds now use a persistent release key; see [docs/SIGNING.md](docs/SIGNING.md)
@@ -160,8 +171,8 @@ location and notifications.
 - **release** — attaches both artifacts to the GitHub Release for the tag.
 
 ```bash
-git tag v0.1.4
-git push origin v0.1.4
+git tag v0.1.5
+git push origin v0.1.5
 ```
 
 ## Protocol

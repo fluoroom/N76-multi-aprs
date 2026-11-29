@@ -44,7 +44,7 @@ Loaded N configured channel records
 **0 / OFF**, and the radio does not auto-beacon on its own timer. Only the
 app-triggered beacons appear.
 
-**If Data mode turns off:** stop and report. 0.1.4 must never clear that bit.
+**If Data mode turns off:** stop and report. 0.1.5 must never clear that bit.
 **If the radio still auto-beacons:** report whether the share interval visibly
 changed and whether beacons correlate with the app's cycle.
 
@@ -130,6 +130,19 @@ on.
 off. With two: VFO A+B and dual-watch on. Up to three receivers are active at
 once (digital/APRS + VFO A + VFO B). The digital channel follows each beacon and
 is not forced back to target 1; the VFOs stay on their configured monitors.
+
+## 7b. Per-target TX power
+
+1. Targets → bolt menu on target 1 → **LOW**.
+2. Mode: **Single VFO**; start and trigger one beacon.
+3. Check the radio's TX power indication/output and, if visible on the radio,
+   VFO A's TX-power setting.
+4. Repeat with **MID** and **HIGH**.
+
+**Expected:** the radio accepts the requested level; LOW/MID are visibly
+different from HIGH. Stop leaves the last forced level in place (by design).
+If the app reports `Radio did not accept TX power ...`, record the exact level
+and radio firmware.
 
 ## 8. Restore
 

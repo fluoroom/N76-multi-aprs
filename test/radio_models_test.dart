@@ -124,6 +124,19 @@ void main() {
         isTrue,
       );
     });
+
+    test('TX power override round-trips without changing identity', () {
+      final target = BeaconTarget.channel(
+        channelId: 4,
+        channelName: 'APRS',
+        txPower: TxPower.low,
+      );
+      final decoded = BeaconTarget.fromJson(target.toJson());
+      expect(decoded.txPower, TxPower.low);
+      expect(decoded.txPowerLabel, 'LOW');
+      expect(decoded, target);
+      expect(target.withTxPower(null).txPower, isNull);
+    });
   });
 
   group('RadioPosition', () {
@@ -147,6 +160,36 @@ void main() {
       expect(decoded.headingDegrees, 90);
       expect(decoded.accuracyMetres, 8);
       expect(decoded.timeUtc, position.timeUtc);
+    });
+  });
+
+  group('TX power', () {
+    test('channel bits map High/Medium/Low', () {
+      final high = Uint8List(25)..[13] = 0x40;
+      final medium = Uint8List(25)..[13] = 0x02;
+      final low = Uint8List(25)..[13] = 0;
+      expect(RadioChannel(high).txPower, TxPower.high);
+      expect(RadioChannel(medium).txPower, TxPower.medium);
+      expect(RadioChannel(low).txPower, TxPower.low);
+      expect(
+        RadioChannel(low).copyWith(txPower: TxPower.high).txPower,
+        TxPower.high,
+      );
+      expect(
+        RadioChannel(high).copyWith(txPower: TxPower.medium).txPower,
+        TxPower.medium,
+      );
+    });
+
+    test('settings block encodes VFO A and VFO B power', () {
+      final settings = RadioSettings(Uint8List(22));
+      final payload = settings.toWritePayload(
+        vfoPowerA: TxPower.low,
+        vfoPowerB: TxPower.high,
+      );
+      final decoded = RadioSettings(payload);
+      expect(decoded.vfoPowerA, TxPower.low);
+      expect(decoded.vfoPowerB, TxPower.high);
     });
   });
 

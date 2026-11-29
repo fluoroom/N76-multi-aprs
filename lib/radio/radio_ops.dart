@@ -36,6 +36,7 @@ abstract class BeaconRadioOps {
     int? frequencyHz,
     required bool dualWatch,
     Vfo? select,
+    TxPower? txPower,
   });
 
   Future<void> writeFrequencyToVfo(
@@ -43,6 +44,7 @@ abstract class BeaconRadioOps {
     int frequencyHz, {
     required bool dualWatch,
     Vfo? select,
+    TxPower? txPower,
   });
 
   Future<void> sendPosition(RadioPosition position);
@@ -224,6 +226,7 @@ class RadioOps implements BeaconRadioOps {
     int? frequencyHz,
     required bool dualWatch,
     Vfo? select,
+    TxPower? txPower,
   }) async {
     int targetChannel;
     if (channelId != null && isVfoSlotId(channelId)) {
@@ -248,7 +251,7 @@ class RadioOps implements BeaconRadioOps {
         channelId: slot,
         txFrequency: frequencyHz,
         rxFrequency: frequencyHz,
-        txAtMaxPower: true,
+        txPower: txPower ?? TxPower.high,
         txDisabled: false,
         mute: false,
       );
@@ -260,6 +263,9 @@ class RadioOps implements BeaconRadioOps {
       throw ArgumentError('writeVfo needs a channelId or frequencyHz');
     }
 
+    // Power forcing is opt-in per target.  A null override leaves the radio's
+    // current per-VFO TX power untouched; forced values are deliberately not
+    // snapshotted or restored.
     final selected = dualWatch ? (select ?? vfo).number : 0;
     var current = await client.readSettingsStrict();
     if (current == null) {
@@ -269,10 +275,12 @@ class RadioOps implements BeaconRadioOps {
         ? current.toWritePayload(
             channelA: targetChannel,
             doubleChannel: selected,
+            vfoPowerA: txPower,
           )
         : current.toWritePayload(
             channelB: targetChannel,
             doubleChannel: selected,
+            vfoPowerB: txPower,
           );
     await client.writeSettings(RadioSettings(payload));
 
@@ -289,7 +297,11 @@ class RadioOps implements BeaconRadioOps {
       if (current != null) {
         await client.writeSettings(
           RadioSettings(
-            current.toWritePayload(channelB: targetChannel, doubleChannel: 2),
+            current.toWritePayload(
+              channelB: targetChannel,
+              doubleChannel: 2,
+              vfoPowerB: txPower,
+            ),
           ),
         );
         current = await client.readSettingsStrict();
@@ -302,6 +314,15 @@ class RadioOps implements BeaconRadioOps {
         '${targetChannel + 1}',
       );
     }
+    if (txPower != null) {
+      final actual = vfo == Vfo.a ? current?.vfoPowerA : current?.vfoPowerB;
+      if (actual != txPower) {
+        throw RadioException(
+          'Radio did not accept TX power ${txPower.label} on VFO '
+          '${vfo.name.toUpperCase()}',
+        );
+      }
+    }
   }
 
   @override
@@ -310,12 +331,14 @@ class RadioOps implements BeaconRadioOps {
     int frequencyHz, {
     required bool dualWatch,
     Vfo? select,
+    TxPower? txPower,
   }) {
     return writeVfo(
       vfo,
       frequencyHz: frequencyHz,
       dualWatch: dualWatch,
       select: select,
+      txPower: txPower,
     );
   }
 

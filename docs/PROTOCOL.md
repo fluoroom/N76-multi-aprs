@@ -87,10 +87,17 @@ with fields patched. This app preserves every other byte.
 | 5 bits 4–0 | `autoShareLocCh` low 5 bits | 0 = CURRENT, else channel id + 1 |
 | 6 bits 5–2 | positioning system | vendor menu value, read-only here |
 | 9 | channel A high nibble / channel B high nibble | `(chA & 0xF0) \| ((chB >> 4) & 0x0F)` |
+| 10 bits 1–0 | VFO A forced TX power | `0` HIGH, `1` MID, `2` LOW |
+| 11 bits 7–6 | VFO B forced TX power | `0` HIGH, `1` MID, `2` LOW |
 | 11 bits 2–0 | `autoShareLocCh` high 3 bits | |
 
 Channel ids are 8-bit and zero-based on the wire, one-based on the radio
 display. `autoShareLocCh = channelId + 1`; `0` means “CURRENT channel”.
+
+Per-target TX power overrides patch the VFO A/B power fields only when the user
+selects HIGH/MID/LOW; the default leaves them untouched. These fields are not
+snapshotted or restored. Channel records encode High with bit `0x40` and Medium
+with bit `0x02` of byte 13; Low is both bits clear.
 
 ## 4. BSS / signaling block (`READ/WRITE_BSS_SETTINGS`, 46/50/52 bytes)
 

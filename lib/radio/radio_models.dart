@@ -17,6 +17,25 @@ const int kMaxRadioChannels = 256;
 bool isVfoSlotId(int channelId) =>
     channelId == kVfoChannelIdA || channelId == kVfoChannelIdB;
 
+/// Transmit power override for a VFO / channel record.
+///
+/// Vendor channel records encode High with bit 0x40, Medium with bit 0x02 and
+/// Low with neither. The VFO power setting in the settings block uses
+/// 0=High, 1=Medium, 2=Low.
+enum TxPower {
+  high(0, 'HIGH'),
+  medium(1, 'MID'),
+  low(2, 'LOW');
+
+  const TxPower(this.code, this.label);
+
+  final int code;
+  final String label;
+
+  static TxPower? fromCode(int code) =>
+      code >= 0 && code < TxPower.values.length ? TxPower.values[code] : null;
+}
+
 /// Device information returned by GET_DEV_INFO.
 class RadioDevInfo {
   RadioDevInfo(this.payload);
@@ -102,6 +121,12 @@ class RadioSettings {
   /// 0-15; the vendor setting behind the "positioning system" menu.
   int get positioningSystem => _valid ? (payload[6] & 0x3C) >> 2 : 0;
 
+  /// Per-VFO forced TX power (vendor settings fields).
+  TxPower? get vfoPowerA =>
+      payload.length > 10 ? TxPower.fromCode(payload[10] & 0x03) : null;
+  TxPower? get vfoPowerB =>
+      payload.length > 11 ? TxPower.fromCode((payload[11] >> 6) & 0x03) : null;
+
   /// Returns a write payload with only the requested fields changed.
   Uint8List toWritePayload({
     int? channelA,
@@ -109,6 +134,8 @@ class RadioSettings {
     int? doubleChannel,
     int? autoShareLocCh,
     bool? scan,
+    TxPower? vfoPowerA,
+    TxPower? vfoPowerB,
   }) {
     final out = Uint8List.fromList(payload);
     if (out.length < 17) {
@@ -138,6 +165,12 @@ class RadioSettings {
     }
     if (scan != null) {
       out[1] = scan ? (out[1] | 0x80) : (out[1] & 0x7F);
+    }
+    if (vfoPowerA != null) {
+      out[10] = (out[10] & ~0x03) | (vfoPowerA.code & 0x03);
+    }
+    if (vfoPowerB != null) {
+      out[11] = (out[11] & 0x3F) | ((vfoPowerB.code & 0x03) << 6);
     }
     return out;
   }
@@ -257,6 +290,7 @@ class RadioChannel {
     required int frequencyHz,
     String name = '',
     bool wide = false,
+    TxPower txPower = TxPower.high,
   }) {
     final channel = RadioChannel(Uint8List(25));
     return channel.copyWith(
@@ -265,7 +299,7 @@ class RadioChannel {
       rxFrequency: frequencyHz,
       name: name,
       bandwidthWide: wide,
-      txAtMaxPower: true,
+      txPower: txPower,
     );
   }
 
@@ -280,6 +314,12 @@ class RadioChannel {
   int get rxSubAudio => RadioBytes.u16(payload, 11);
   bool get scan => (RadioBytes.u8(payload, 13) & 0x80) != 0;
   bool get txAtMaxPower => (RadioBytes.u8(payload, 13) & 0x40) != 0;
+  bool get txAtMedPower => (RadioBytes.u8(payload, 13) & 0x02) != 0;
+  TxPower get txPower => txAtMaxPower
+      ? TxPower.high
+      : txAtMedPower
+      ? TxPower.medium
+      : TxPower.low;
   bool get wideBand => (RadioBytes.u8(payload, 13) & 0x10) != 0;
   bool get txDisabled => (RadioBytes.u8(payload, 13) & 0x01) != 0;
   bool get mute => (RadioBytes.u8(payload, 14) & 0x10) != 0;
@@ -301,6 +341,7 @@ class RadioChannel {
     String? name,
     bool? bandwidthWide,
     bool? txAtMaxPower,
+    TxPower? txPower,
     bool? mute,
     bool? txDisabled,
   }) {
@@ -324,6 +365,19 @@ class RadioChannel {
     }
     if (txAtMaxPower != null) {
       out[13] = txAtMaxPower ? (out[13] | 0x40) : (out[13] & ~0x40);
+    }
+    if (txPower != null) {
+      out[13] = out[13] & ~0x42;
+      switch (txPower) {
+        case TxPower.high:
+          out[13] |= 0x40;
+          break;
+        case TxPower.medium:
+          out[13] |= 0x02;
+          break;
+        case TxPower.low:
+          break;
+      }
     }
     if (mute != null) {
       out[14] = mute ? (out[14] | 0x10) : (out[14] & ~0x10);
