@@ -91,12 +91,20 @@ class _TargetsPageState extends State<TargetsPage> {
           ),
         SectionCard(
           title: 'Order',
-          subtitle: controller.config.mode.usesNativeBeaconChannel
-              ? 'Each cycle beacons from top to bottom, then returns to target '
-                    '1. Only target 1 is monitored between cycles, so put the '
-                    'channel you want to hear first.'
-              : 'Each cycle beacons from top to bottom. Switch APRS data '
-                    '(callsign, comment, icon) in the radio itself.',
+          subtitle: switch (controller.config.mode) {
+            BeaconMode.native =>
+              'Each cycle beacons from top to bottom, then returns to target '
+                  '1. Only target 1 is monitored between cycles.',
+            BeaconMode.singleVfo =>
+              'Each cycle beacons from top to bottom; VFO A returns to target '
+                  '1. Order matters for the channel you hear while waiting.',
+            BeaconMode.nativeVfo =>
+              'Each cycle beacons from top to bottom. The digital/APRS side '
+                  'follows each beacon; VFO A/B add the extra monitors.',
+            BeaconMode.dualVfo =>
+              'Target 1 stays on VFO A; target 2 and later cycle through VFO '
+                  'B, which stays selected after the cycle.',
+          },
           trailing: StatusPill(
             label: '${targets.length}/32',
             color: kAccent,
@@ -375,6 +383,15 @@ class _SelectedTargetTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final mode = controller.config.mode;
+    final monitorTag = index == 0
+        ? switch (mode) {
+            BeaconMode.native ||
+            BeaconMode.singleVfo => ' · monitored between cycles',
+            BeaconMode.dualVfo => ' · VFO A monitor',
+            BeaconMode.nativeVfo => '',
+          }
+        : '';
     return Container(
       margin: const EdgeInsets.only(bottom: 7),
       padding: const EdgeInsets.fromLTRB(10, 8, 4, 8),
@@ -422,7 +439,8 @@ class _SelectedTargetTile extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  target.isChannel ? 'Saved channel' : 'Manual frequency',
+                  '${target.isChannel ? 'Saved channel' : 'Manual frequency'}'
+                  '$monitorTag',
                   style: const TextStyle(
                     color: Color(0xFF7B8F99),
                     fontSize: 10,
@@ -593,9 +611,9 @@ class _MonitorChannelsCard extends StatelessWidget {
     return SectionCard(
       title: 'Monitor channels',
       subtitle:
-          'APRS/digital monitoring is always target 1; it returns there after '
-          'each cycle. VFO A/B add up to two extra monitor channels. With only '
-          'one monitor, dual-watch stays off.',
+          'The digital/APRS receiver follows the beacon sequence. VFO A/B add '
+          'up to two simultaneous monitor channels. With only one monitor, '
+          'dual-watch stays off.',
       child: Column(
         children: [
           _MonitorDropdown(
@@ -712,7 +730,7 @@ class _ModeHints extends StatelessWidget {
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              '${mode.label}: ${mode.description}',
+              '${mode.label}: ${mode.description}\n${mode.receiveSummary}',
               style: const TextStyle(
                 color: Color(0xFF91A5AF),
                 fontSize: 11.5,

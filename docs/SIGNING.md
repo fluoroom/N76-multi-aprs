@@ -23,7 +23,7 @@ the radio; the app's own settings are lost):
 
 ```bash
 adb uninstall com.fluoroom.n76multiaprs
-adb install n76-multi-aprs-v0.1.3.apk
+adb install n76-multi-aprs-v0.1.4.apk
 ```
 
 After that, keep `.signing/release.keystore` backed up outside the repository.

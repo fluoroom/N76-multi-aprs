@@ -13,19 +13,21 @@ enum BeaconMode {
   ),
   nativeVfo(
     'Native + VFOs',
-    'Beacons through the radio APRS channel while VFO A/B monitor up to two '
-        'extra channels. The APRS side returns to the first target after every '
-        'cycle; put the channel you want monitored between cycles first.',
+    'Up to three simultaneous receivers: the digital/APRS channel plus VFO A '
+        'and VFO B. The digital channel follows each beacon; the VFOs hold the '
+        'extra monitor channels you choose.',
   ),
   singleVfo(
     'Single VFO',
     'APRS channel = CURRENT. VFO A is switched to each beacon target and '
-        'returned to the main channel after the cycle.',
+        'returns to the first target after the cycle, so target 1 is what you '
+        'monitor between sequences.',
   ),
   dualVfo(
     'Dual VFO',
-    'APRS channel = CURRENT. VFO A and B are both used, dual-watch is on, and '
-        'VFO B stays selected at the end of the cycle.',
+    'APRS channel = CURRENT. Two simultaneous receivers: VFO A and VFO B. '
+        'VFO A stays on target 1 while VFO B cycles and remains selected at '
+        'the end of the cycle.',
   );
 
   const BeaconMode(this.label, this.description);
@@ -40,6 +42,26 @@ enum BeaconMode {
       this == BeaconMode.native || this == BeaconMode.nativeVfo;
 
   bool get requiresTwoTargets => this == BeaconMode.dualVfo;
+
+  /// Number of receivers the mode can monitor at the same time.
+  int get simultaneousReceivers => switch (this) {
+    BeaconMode.native => 1,
+    BeaconMode.nativeVfo => 3,
+    BeaconMode.singleVfo => 1,
+    BeaconMode.dualVfo => 2,
+  };
+
+  /// Short capacity/return summary shown next to the mode picker.
+  String get receiveSummary => switch (this) {
+    BeaconMode.native => '1 RX · returns to target 1 between cycles',
+    BeaconMode.nativeVfo => '3 RX · digital + VFO A + VFO B',
+    BeaconMode.singleVfo => '1 RX · VFO A returns to target 1',
+    BeaconMode.dualVfo => '2 RX · VFO A + VFO B; B selected',
+  };
+
+  /// Modes that park on target 1 between beacon sequences.
+  bool get returnsToFirstTarget =>
+      this == BeaconMode.native || this == BeaconMode.singleVfo;
 }
 
 enum TargetKind { channel, frequency }

@@ -128,6 +128,17 @@ List<String> only(FakeRadioOps ops, String prefix) =>
     ops.calls.where((call) => call.startsWith(prefix)).toList();
 
 void main() {
+  test('mode receive capacities match the monitoring model', () {
+    expect(BeaconMode.native.simultaneousReceivers, 1);
+    expect(BeaconMode.singleVfo.simultaneousReceivers, 1);
+    expect(BeaconMode.nativeVfo.simultaneousReceivers, 3);
+    expect(BeaconMode.dualVfo.simultaneousReceivers, 2);
+    expect(BeaconMode.native.returnsToFirstTarget, isTrue);
+    expect(BeaconMode.singleVfo.returnsToFirstTarget, isTrue);
+    expect(BeaconMode.nativeVfo.returnsToFirstTarget, isFalse);
+    expect(BeaconMode.dualVfo.returnsToFirstTarget, isFalse);
+  });
+
   test('native mode switches the radio beacon channel per target', () async {
     final ops = FakeRadioOps();
     final engine = BeaconEngine(ops: ops, onLog: (_) {});
@@ -170,15 +181,11 @@ void main() {
     expect(ops.calls, contains('select:a'));
 
     await engine.runCycleNow();
-    expect(only(ops, 'beacon:'), [
-      'beacon:4',
-      'beacon:4',
-      'beacon:12',
-      'beacon:4',
-    ]);
-    // VFO A is the selected monitor again after the APRS channel returns to
-    // the first target.
-    expect(only(ops, 'select:'), ['select:a', 'select:a']);
+    // Native + VFOs is a simultaneous 3-RX mode: the digital channel follows
+    // the beacon sequence and VFO A/B hold the extra monitors. It does not
+    // park the digital channel on target 1.
+    expect(only(ops, 'beacon:'), ['beacon:4', 'beacon:12']);
+    expect(only(ops, 'select:'), ['select:a']);
     expect(ops.triggers, 2);
     await engine.stop();
     engine.dispose();

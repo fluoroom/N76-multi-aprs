@@ -1,6 +1,6 @@
 # Questions for the radio owner
 
-**v0.1.3 is built and published:** https://github.com/fluoroom/N76-multi-aprs/releases/tag/v0.1.3
+**v0.1.4 is built and published:** https://github.com/fluoroom/N76-multi-aprs/releases/tag/v0.1.4
 (Android APK + unsigned iOS app).
 
 **Correction in 0.1.2:** Data mode (the radio's APRS/digital mode) and automatic
@@ -102,9 +102,10 @@ Answer: `__________`
 
 ### Q7. Did I get “Native + VFOs” right?
 
-Implemented as: the APRS/beacon channel is switched per target, while VFO A
-(and optionally B) monitor up to two extra channels. One monitor = no dual-watch;
-two monitors = dual-watch A+B.
+Implemented as up to **3 simultaneous RX**: the digital/APRS channel follows
+the beacon targets while VFO A (and optionally B) monitor up to two extra
+channels. One monitor = no dual-watch; two monitors = dual-watch A+B. The
+digital side is deliberately not parked on target 1 in this mode.
 
 - Is that what you meant by “monitor rx two or three channels at once”?
 - Should the monitor channels be the first two beacon targets by default, or a
@@ -114,9 +115,11 @@ Answer: `__________`
 
 ### Q8. After a native-mode cycle, should the beacon channel stay on the last target or return to CURRENT/your voice channel?
 
-**Answered:** return to the **first target** and monitor only that channel until
-the next cycle. Implemented in 0.1.3. Native + VFOs also returns the APRS side to
-target 1 and reselects VFO A when two monitors are configured.
+**Answered:** in **Radio native**, return to the **first target** and monitor only
+that channel until the next cycle. **Native + VFOs** is different: it is a
+simultaneous 3-RX mode (digital/APRS + VFO A + VFO B), so the digital side is
+not forced back to target 1. **Single VFO** returns VFO A to target 1; **Dual
+VFO** leaves VFO A on target 1 and VFO B selected.
 
 - Stop-time restore still puts back the original radio setting.
 - The UI now marks target 1 as “monitored between cycles” so the order is clear.

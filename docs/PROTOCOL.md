@@ -203,16 +203,18 @@ Registered with `[0,0,0,type]`:
 
 ### Native + VFOs
 
-Same as native, plus at start:
+Beacons through `autoShareLocCh` like native, but this is a simultaneous 3-RX
+mode. At start, configure the extra receivers:
 
 - one monitor: VFO A = monitor, `doubleChannel = 0`.
 - two monitors: VFO A = monitor 1, VFO B = monitor 2, `doubleChannel = 1`
   (dual-watch, A selected).
 
-`autoShareLocCh` starts on target 1, moves for each beacon, and returns to
-target 1 after the cycle. With two monitors, VFO A is selected again so the VFO
-side does not stay on monitor 2. The radio monitors the digital/APRS channel
-independently of the selected VFO.
+`autoShareLocCh` moves for each beacon and is **not** forced back to target 1:
+this is a simultaneous 3-RX mode (digital/APRS + VFO A + VFO B). The VFOs are
+configured once at start, with VFO A selected for two monitors. The digital
+channel remains on the last beaconed target until the next cycle. The radio
+monitors the digital/APRS channel independently of the selected VFO.
 
 ### Single VFO
 

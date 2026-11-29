@@ -195,8 +195,8 @@ class BeaconEngine {
 
       if (_running) {
         try {
-          if (job.mode.usesNativeBeaconChannel) {
-            // The APRS channel is shared with beaconing, so leaving the last
+          if (job.mode == BeaconMode.native) {
+            // Native mode has only the APRS receiver, so leaving the last
             // target selected would monitor the last channel between cycles.
             _set(
               phase: BeaconPhase.switching,
@@ -204,12 +204,6 @@ class BeaconEngine {
                   'Monitoring first target ${job.targets.first.shortLabel}',
             );
             await ops.setBeaconChannelId(job.targets.first.channelId);
-            if (job.mode == BeaconMode.nativeVfo &&
-                job.monitorChannels.length >= 2) {
-              // Dual-watch was left on the last written VFO; return to VFO A
-              // so the selected monitor is the first configured monitor.
-              await ops.selectVfo(Vfo.a);
-            }
             _log(
               'Monitoring first target ${job.targets.first.shortLabel} '
               'until the next cycle',
@@ -239,7 +233,7 @@ class BeaconEngine {
         cycles: _cycles,
         nextCycleAt: next,
         message: failures == 0
-            ? job.mode.usesNativeBeaconChannel
+            ? job.mode == BeaconMode.native
                   ? 'Cycle complete; monitoring ${job.targets.first.shortLabel}'
                   : 'Cycle complete (${job.targets.length} beacons)'
             : 'Cycle finished with $failures failure(s)',
@@ -337,9 +331,8 @@ class BeaconEngine {
           );
           await ops.selectVfo(Vfo.a);
         }
-        // The first beacon target is the APRS channel monitored between
-        // cycles; the selected VFOs above are the extra monitors.
-        await ops.setBeaconChannelId(job.targets.first.channelId);
+        // The digital/APRS side follows the beacon sequence; the selected
+        // VFOs above remain the simultaneous extra monitors.
         break;
       case BeaconMode.singleVfo:
         await ops.setBeaconChannelId(null);

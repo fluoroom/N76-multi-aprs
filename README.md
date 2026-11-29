@@ -35,9 +35,9 @@ core of every mode.
 | Mode | APRS channel | Beacon targets | VFO use |
 | --- | --- | --- | --- |
 | **Radio native** | `autoShareLocCh` is switched to each target | Saved channels only | Returns to target 1 after each cycle; only target 1 is monitored between cycles. VFOs are untouched |
-| **Native + VFOs** | Same as native, switched per target | Saved channels only | APRS/digital monitoring returns to target 1 after each cycle. VFO A, optionally A+B, add up to two extra monitors; one monitor ⇒ dual-watch stays off |
-| **Single VFO** | `CURRENT` (`autoShareLocCh = 0`) | Saved channels **and** manual frequencies | VFO A is switched for each beacon, then returned to the main (first) target |
-| **Dual VFO** | `CURRENT` | Saved channels **and** manual frequencies | VFO A + VFO B, dual-watch on. A is the first target, B takes targets 2…n, B stays selected at the end |
+| **Native + VFOs** | Same as native, switched per target | Saved channels only | Up to **3 simultaneous RX**: digital/APRS + VFO A + VFO B. The digital side follows each beacon; VFOs hold the extra monitors. One monitor ⇒ dual-watch stays off |
+| **Single VFO** | `CURRENT` (`autoShareLocCh = 0`) | Saved channels **and** manual frequencies | **1 RX**: VFO A is switched for each beacon, then returns to target 1 between cycles |
+| **Dual VFO** | `CURRENT` | Saved channels **and** manual frequencies | **2 simultaneous RX**: VFO A + VFO B, dual-watch on. A stays on target 1, B takes targets 2…n and stays selected |
 
 Dual VFO requires at least two targets. Native modes cannot beacon a manual
 frequency because the radio's beacon-channel setting only accepts a channel
@@ -85,13 +85,13 @@ restored from the home banner or the radio screen after reconnecting.
 ### Android
 
 Download the APK from the
-[latest release](https://github.com/fluoroom/N76-multi-aprs/releases/tag/v0.1.3)
+[latest release](https://github.com/fluoroom/N76-multi-aprs/releases/tag/v0.1.4)
 or from **Actions → Build → Artifacts**, then:
 
 ```bash
 # If coming from debug-signed v0.1.0/v0.1.1, uninstall once.
 adb uninstall com.fluoroom.n76multiaprs
-adb install n76-multi-aprs-v0.1.3.apk
+adb install n76-multi-aprs-v0.1.4.apk
 ```
 
 Tagged builds now use a persistent release key; see [docs/SIGNING.md](docs/SIGNING.md)
@@ -160,8 +160,8 @@ location and notifications.
 - **release** — attaches both artifacts to the GitHub Release for the tag.
 
 ```bash
-git tag v0.1.3
-git push origin v0.1.3
+git tag v0.1.4
+git push origin v0.1.4
 ```
 
 ## Protocol

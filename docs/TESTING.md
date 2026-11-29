@@ -44,7 +44,7 @@ Loaded N configured channel records
 **0 / OFF**, and the radio does not auto-beacon on its own timer. Only the
 app-triggered beacons appear.
 
-**If Data mode turns off:** stop and report. 0.1.3 must never clear that bit.
+**If Data mode turns off:** stop and report. 0.1.4 must never clear that bit.
 **If the radio still auto-beacons:** report whether the share interval visibly
 changed and whether beacons correlate with the app's cycle.
 
@@ -127,9 +127,9 @@ on.
 3. Monitor channels: one target first, then two targets.
 
 **Expected with one monitor:** VFO A holds the monitor channel and dual-watch is
-off. With two: VFO A+B and dual-watch on. The APRS channel moves per target,
-then returns to target 1; with two monitors VFO A is selected again. Between
-cycles only the first beacon target is monitored on the digital/APRS side.
+off. With two: VFO A+B and dual-watch on. Up to three receivers are active at
+once (digital/APRS + VFO A + VFO B). The digital channel follows each beacon and
+is not forced back to target 1; the VFOs stay on their configured monitors.
 
 ## 8. Restore
 

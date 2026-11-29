@@ -423,6 +423,15 @@ class _ModeCard extends StatelessWidget {
               height: 1.45,
             ),
           ),
+          const SizedBox(height: 7),
+          Text(
+            mode.receiveSummary,
+            style: const TextStyle(
+              color: kAccent,
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
           if (warning) ...[
             const SizedBox(height: 10),
             const Row(
@@ -512,50 +521,73 @@ class _TargetsCard extends StatelessWidget {
                 onEdit: onEdit,
               );
             }),
-          if (targets.isNotEmpty &&
-              controller.config.mode.usesNativeBeaconChannel) ...[
+          if (targets.isNotEmpty) ...[
             const SizedBox(height: 10),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(11),
-              decoration: BoxDecoration(
-                color: kAmber.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: kAmber.withValues(alpha: 0.25)),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Icon(
-                    Icons.visibility_outlined,
-                    size: 16,
-                    color: kAmber,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      controller.config.mode == BeaconMode.native
-                          ? 'Between cycles the radio monitors only target 1 '
-                                '(top of this list). Order targets by what you '
-                                'want to hear while waiting.'
-                          : 'The APRS/digital side returns to target 1 (top) '
-                                'after every cycle; the VFO monitors below are '
-                                'the extra channels.',
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        color: Color(0xFFD9C79A),
-                        height: 1.35,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+            _MonitorNote(mode: controller.config.mode),
           ],
           if (controller.config.mode == BeaconMode.nativeVfo) ...[
             const SizedBox(height: 10),
             _MonitorSummary(controller: controller, onEdit: onEdit),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+class _MonitorNote extends StatelessWidget {
+  const _MonitorNote({required this.mode});
+
+  final BeaconMode mode;
+
+  @override
+  Widget build(BuildContext context) {
+    final warning = mode.returnsToFirstTarget;
+    final color = warning ? kAmber : kAccent;
+    final text = switch (mode) {
+      BeaconMode.native =>
+        'Only target 1 (top) is monitored between cycles. Order matters: put '
+            'the channel you want to hear first.',
+      BeaconMode.singleVfo =>
+        'One receiver: VFO A returns to target 1 after each cycle. Order '
+            'matters for what you hear while waiting.',
+      BeaconMode.nativeVfo =>
+        'Three simultaneous receivers: digital/APRS + VFO A + VFO B. The '
+            'digital side follows the beacon sequence; the VFOs stay on the '
+            'monitor channels you choose below.',
+      BeaconMode.dualVfo =>
+        'Two simultaneous receivers: VFO A stays on target 1 while VFO B '
+            'cycles. VFO B is selected between cycles.',
+    };
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(11),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: color.withValues(alpha: 0.25)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            warning ? Icons.visibility_outlined : Icons.groups_outlined,
+            size: 16,
+            color: color,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(
+                fontSize: 11.5,
+                color: warning
+                    ? const Color(0xFFD9C79A)
+                    : const Color(0xFF9FD8D0),
+                height: 1.35,
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -579,7 +611,16 @@ class _TargetTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final native = controller.config.mode.usesNativeBeaconChannel;
+    final mode = controller.config.mode;
+    final native = mode.usesNativeBeaconChannel;
+    final monitorTag = index == 0
+        ? switch (mode) {
+            BeaconMode.native ||
+            BeaconMode.singleVfo => ' · monitored between cycles',
+            BeaconMode.dualVfo => ' · VFO A monitor',
+            BeaconMode.nativeVfo => '',
+          }
+        : '';
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.fromLTRB(10, 8, 4, 8),
@@ -627,9 +668,8 @@ class _TargetTile extends StatelessWidget {
                 Text(
                   target.isChannel
                       ? native
-                            ? 'Native beacon channel ${target.channelName.isEmpty ? '' : '· ${target.channelName}'}'
-                                  '${index == 0 ? ' · monitored between cycles' : ''}'
-                            : 'Saved channel'
+                            ? 'Native beacon channel ${target.channelName.isEmpty ? '' : '· ${target.channelName}'}$monitorTag'
+                            : 'Saved channel$monitorTag'
                       : 'Manual frequency',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -713,10 +753,17 @@ class _ScheduleCard extends StatelessWidget {
     final seconds = status.secondsToNext;
     return SectionCard(
       title: 'Schedule',
-      subtitle: controller.config.mode.usesNativeBeaconChannel
-          ? 'Each cycle beacons every target once, then returns to target 1 '
-                'for monitoring.'
-          : 'Each cycle beacons every target once, in order.',
+      subtitle: switch (controller.config.mode) {
+        BeaconMode.native =>
+          'Each cycle beacons every target once, then returns to target 1 '
+              'for monitoring.',
+        BeaconMode.singleVfo =>
+          'Each cycle beacons every target once; VFO A returns to target 1.',
+        BeaconMode.nativeVfo =>
+          'Digital/APRS follows each beacon while VFO A/B keep their monitors.',
+        BeaconMode.dualVfo =>
+          'VFO A stays on target 1; VFO B cycles and stays selected.',
+      },
       trailing: StatusPill(
         label: controller.isBeaconing ? 'ARMED' : 'IDLE',
         color: controller.isBeaconing ? kAccent : const Color(0xFF7C8C95),
