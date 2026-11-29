@@ -91,9 +91,12 @@ class _TargetsPageState extends State<TargetsPage> {
           ),
         SectionCard(
           title: 'Order',
-          subtitle:
-              'Each cycle beacons from top to bottom. Switch APRS data (callsign, '
-              'comment, icon) in the radio itself.',
+          subtitle: controller.config.mode.usesNativeBeaconChannel
+              ? 'Each cycle beacons from top to bottom, then returns to target '
+                    '1. Only target 1 is monitored between cycles, so put the '
+                    'channel you want to hear first.'
+              : 'Each cycle beacons from top to bottom. Switch APRS data '
+                    '(callsign, comment, icon) in the radio itself.',
           trailing: StatusPill(
             label: '${targets.length}/32',
             color: kAccent,
@@ -590,8 +593,9 @@ class _MonitorChannelsCard extends StatelessWidget {
     return SectionCard(
       title: 'Monitor channels',
       subtitle:
-          'Native + VFOs listens to the APRS channel plus up to two VFOs. '
-          'With only one monitor, dual-watch stays off.',
+          'APRS/digital monitoring is always target 1; it returns there after '
+          'each cycle. VFO A/B add up to two extra monitor channels. With only '
+          'one monitor, dual-watch stays off.',
       child: Column(
         children: [
           _MonitorDropdown(

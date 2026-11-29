@@ -512,6 +512,46 @@ class _TargetsCard extends StatelessWidget {
                 onEdit: onEdit,
               );
             }),
+          if (targets.isNotEmpty &&
+              controller.config.mode.usesNativeBeaconChannel) ...[
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(11),
+              decoration: BoxDecoration(
+                color: kAmber.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: kAmber.withValues(alpha: 0.25)),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(
+                    Icons.visibility_outlined,
+                    size: 16,
+                    color: kAmber,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      controller.config.mode == BeaconMode.native
+                          ? 'Between cycles the radio monitors only target 1 '
+                                '(top of this list). Order targets by what you '
+                                'want to hear while waiting.'
+                          : 'The APRS/digital side returns to target 1 (top) '
+                                'after every cycle; the VFO monitors below are '
+                                'the extra channels.',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: Color(0xFFD9C79A),
+                        height: 1.35,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           if (controller.config.mode == BeaconMode.nativeVfo) ...[
             const SizedBox(height: 10),
             _MonitorSummary(controller: controller, onEdit: onEdit),
@@ -588,6 +628,7 @@ class _TargetTile extends StatelessWidget {
                   target.isChannel
                       ? native
                             ? 'Native beacon channel ${target.channelName.isEmpty ? '' : '· ${target.channelName}'}'
+                                  '${index == 0 ? ' · monitored between cycles' : ''}'
                             : 'Saved channel'
                       : 'Manual frequency',
                   maxLines: 1,
@@ -672,7 +713,10 @@ class _ScheduleCard extends StatelessWidget {
     final seconds = status.secondsToNext;
     return SectionCard(
       title: 'Schedule',
-      subtitle: 'Each cycle beacons every target once, in order.',
+      subtitle: controller.config.mode.usesNativeBeaconChannel
+          ? 'Each cycle beacons every target once, then returns to target 1 '
+                'for monitoring.'
+          : 'Each cycle beacons every target once, in order.',
       trailing: StatusPill(
         label: controller.isBeaconing ? 'ARMED' : 'IDLE',
         color: controller.isBeaconing ? kAccent : const Color(0xFF7C8C95),

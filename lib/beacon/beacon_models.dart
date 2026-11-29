@@ -7,13 +7,15 @@ import '../radio/radio_models.dart';
 enum BeaconMode {
   native(
     'Radio native',
-    'Switches the radio APRS/beacon channel for every target. Does not touch '
-        'your VFOs; one APRS channel is monitored at a time.',
+    'Beacons every target in order, then returns the radio to the first target '
+        'and monitors only that channel until the next cycle. VFOs are left '
+        'untouched, so order the targets by what you want to monitor.',
   ),
   nativeVfo(
     'Native + VFOs',
     'Beacons through the radio APRS channel while VFO A/B monitor up to two '
-        'extra channels. No extra VFO when only two channels are watched.',
+        'extra channels. The APRS side returns to the first target after every '
+        'cycle; put the channel you want monitored between cycles first.',
   ),
   singleVfo(
     'Single VFO',

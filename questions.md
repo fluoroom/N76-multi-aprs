@@ -1,6 +1,6 @@
 # Questions for the radio owner
 
-**v0.1.2 is built and published:** https://github.com/fluoroom/N76-multi-aprs/releases/tag/v0.1.2
+**v0.1.3 is built and published:** https://github.com/fluoroom/N76-multi-aprs/releases/tag/v0.1.3
 (Android APK + unsigned iOS app).
 
 **Correction in 0.1.2:** Data mode (the radio's APRS/digital mode) and automatic
@@ -114,8 +114,12 @@ Answer: `__________`
 
 ### Q8. After a native-mode cycle, should the beacon channel stay on the last target or return to CURRENT/your voice channel?
 
-- **Current behavior:** it stays on the last target until the next cycle.
-- The stop-time restore still puts back the original setting.
+**Answered:** return to the **first target** and monitor only that channel until
+the next cycle. Implemented in 0.1.3. Native + VFOs also returns the APRS side to
+target 1 and reselects VFO A when two monitors are configured.
+
+- Stop-time restore still puts back the original radio setting.
+- The UI now marks target 1 as “monitored between cycles” so the order is clear.
 
 Answer: `__________`
 

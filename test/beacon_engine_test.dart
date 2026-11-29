@@ -136,7 +136,14 @@ void main() {
     );
     await engine.runCycleNow();
 
-    expect(only(ops, 'beacon:'), ['beacon:4', 'beacon:12']);
+    // First readied at start, then each target in order, then back to the
+    // first target for monitoring until the next cycle.
+    expect(only(ops, 'beacon:'), [
+      'beacon:4',
+      'beacon:4',
+      'beacon:12',
+      'beacon:4',
+    ]);
     expect(ops.triggers, 2);
     expect(only(ops, 'vfo:'), isEmpty);
     expect(ops.autoShareInterval, 0);
@@ -163,7 +170,15 @@ void main() {
     expect(ops.calls, contains('select:a'));
 
     await engine.runCycleNow();
-    expect(only(ops, 'beacon:'), ['beacon:4', 'beacon:12']);
+    expect(only(ops, 'beacon:'), [
+      'beacon:4',
+      'beacon:4',
+      'beacon:12',
+      'beacon:4',
+    ]);
+    // VFO A is the selected monitor again after the APRS channel returns to
+    // the first target.
+    expect(only(ops, 'select:'), ['select:a', 'select:a']);
     expect(ops.triggers, 2);
     await engine.stop();
     engine.dispose();

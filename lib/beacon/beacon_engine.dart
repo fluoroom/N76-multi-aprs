@@ -195,7 +195,27 @@ class BeaconEngine {
 
       if (_running) {
         try {
-          if (job.mode == BeaconMode.singleVfo && job.targets.isNotEmpty) {
+          if (job.mode.usesNativeBeaconChannel) {
+            // The APRS channel is shared with beaconing, so leaving the last
+            // target selected would monitor the last channel between cycles.
+            _set(
+              phase: BeaconPhase.switching,
+              message:
+                  'Monitoring first target ${job.targets.first.shortLabel}',
+            );
+            await ops.setBeaconChannelId(job.targets.first.channelId);
+            if (job.mode == BeaconMode.nativeVfo &&
+                job.monitorChannels.length >= 2) {
+              // Dual-watch was left on the last written VFO; return to VFO A
+              // so the selected monitor is the first configured monitor.
+              await ops.selectVfo(Vfo.a);
+            }
+            _log(
+              'Monitoring first target ${job.targets.first.shortLabel} '
+              'until the next cycle',
+            );
+          } else if (job.mode == BeaconMode.singleVfo &&
+              job.targets.isNotEmpty) {
             _set(
               phase: BeaconPhase.switching,
               message: 'Returning VFO A to ${job.targets.first.shortLabel}',
@@ -219,7 +239,9 @@ class BeaconEngine {
         cycles: _cycles,
         nextCycleAt: next,
         message: failures == 0
-            ? 'Cycle complete (${job.targets.length} beacons)'
+            ? job.mode.usesNativeBeaconChannel
+                  ? 'Cycle complete; monitoring ${job.targets.first.shortLabel}'
+                  : 'Cycle complete (${job.targets.length} beacons)'
             : 'Cycle finished with $failures failure(s)',
         clearError: failures == 0,
       );
@@ -290,7 +312,9 @@ class BeaconEngine {
 
     switch (job.mode) {
       case BeaconMode.native:
-        // Leave the operator's VFOs exactly as they are.
+        // Leave the operator's VFOs exactly as they are, but start the session
+        // already monitoring the first target.
+        await ops.setBeaconChannelId(job.targets.first.channelId);
         break;
       case BeaconMode.nativeVfo:
         final monitors = job.monitorChannels;
@@ -313,6 +337,9 @@ class BeaconEngine {
           );
           await ops.selectVfo(Vfo.a);
         }
+        // The first beacon target is the APRS channel monitored between
+        // cycles; the selected VFOs above are the extra monitors.
+        await ops.setBeaconChannelId(job.targets.first.channelId);
         break;
       case BeaconMode.singleVfo:
         await ops.setBeaconChannelId(null);

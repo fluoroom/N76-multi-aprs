@@ -18,12 +18,12 @@ prints a warning and produces a debug-signed APK when the secret is missing.
 
 v0.1.0 and v0.1.1 were debug-signed on CI, so each runner used a different
 certificate. Android cannot update an app across signing keys. Uninstall the old
-build once before installing v0.1.2 (settings and radio configuration live on
+build once before installing v0.1.2 or newer (settings and radio configuration live on
 the radio; the app's own settings are lost):
 
 ```bash
 adb uninstall com.fluoroom.n76multiaprs
-adb install n76-multi-aprs-v0.1.2.apk
+adb install n76-multi-aprs-v0.1.3.apk
 ```
 
 After that, keep `.signing/release.keystore` backed up outside the repository.

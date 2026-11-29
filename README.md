@@ -34,8 +34,8 @@ core of every mode.
 
 | Mode | APRS channel | Beacon targets | VFO use |
 | --- | --- | --- | --- |
-| **Radio native** | `autoShareLocCh` is switched to each target | Saved channels only | Your VFOs are untouched; one APRS channel monitored at a time |
-| **Native + VFOs** | Same as native, switched per target | Saved channels only | VFO A, optionally A+B, monitor up to two extra channels. One monitor ⇒ dual-watch stays off |
+| **Radio native** | `autoShareLocCh` is switched to each target | Saved channels only | Returns to target 1 after each cycle; only target 1 is monitored between cycles. VFOs are untouched |
+| **Native + VFOs** | Same as native, switched per target | Saved channels only | APRS/digital monitoring returns to target 1 after each cycle. VFO A, optionally A+B, add up to two extra monitors; one monitor ⇒ dual-watch stays off |
 | **Single VFO** | `CURRENT` (`autoShareLocCh = 0`) | Saved channels **and** manual frequencies | VFO A is switched for each beacon, then returned to the main (first) target |
 | **Dual VFO** | `CURRENT` | Saved channels **and** manual frequencies | VFO A + VFO B, dual-watch on. A is the first target, B takes targets 2…n, B stays selected at the end |
 
@@ -85,13 +85,13 @@ restored from the home banner or the radio screen after reconnecting.
 ### Android
 
 Download the APK from the
-[latest release](https://github.com/fluoroom/N76-multi-aprs/releases/tag/v0.1.2)
+[latest release](https://github.com/fluoroom/N76-multi-aprs/releases/tag/v0.1.3)
 or from **Actions → Build → Artifacts**, then:
 
 ```bash
-# v0.1.0/v0.1.1 were debug-signed on CI; uninstall once before v0.1.2.
+# If coming from debug-signed v0.1.0/v0.1.1, uninstall once.
 adb uninstall com.fluoroom.n76multiaprs
-adb install n76-multi-aprs-v0.1.2.apk
+adb install n76-multi-aprs-v0.1.3.apk
 ```
 
 Tagged builds now use a persistent release key; see [docs/SIGNING.md](docs/SIGNING.md)
@@ -160,8 +160,8 @@ location and notifications.
 - **release** — attaches both artifacts to the GitHub Release for the tag.
 
 ```bash
-git tag v0.1.2
-git push origin v0.1.2
+git tag v0.1.3
+git push origin v0.1.3
 ```
 
 ## Protocol

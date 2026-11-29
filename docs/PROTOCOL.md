@@ -194,9 +194,12 @@ Registered with `[0,0,0,type]`:
 
 1. Snapshot settings/BSS.
 2. Auto-share interval = 0, Data mode = ON.
-3. For each target: `WRITE_SETTINGS(autoShareLocCh = id+1)` → settle → optional
+3. Set `autoShareLocCh` to target 1 before the first cycle.
+4. For each target: `WRITE_SETTINGS(autoShareLocCh = id+1)` → settle → optional
    `SET_POSITION` → `DO_PROG_FUNC(0, 19)` → hold.
-4. Do not touch VFOs.
+5. After the last target, set `autoShareLocCh` back to target 1. Only that
+   APRS channel is monitored until the next cycle.
+6. Do not touch VFOs.
 
 ### Native + VFOs
 
@@ -206,7 +209,10 @@ Same as native, plus at start:
 - two monitors: VFO A = monitor 1, VFO B = monitor 2, `doubleChannel = 1`
   (dual-watch, A selected).
 
-The radio monitors the digital/APRS channel independently of the VFOs.
+`autoShareLocCh` starts on target 1, moves for each beacon, and returns to
+target 1 after the cycle. With two monitors, VFO A is selected again so the VFO
+side does not stay on monitor 2. The radio monitors the digital/APRS channel
+independently of the selected VFO.
 
 ### Single VFO
 
