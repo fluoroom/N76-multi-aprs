@@ -1,6 +1,6 @@
 # Questions for the radio owner
 
-**v0.1.5 is built and published:** https://github.com/fluoroom/N76-multi-aprs/releases/tag/v0.1.5
+**v0.1.6 is built and published:** https://github.com/fluoroom/N76-multi-aprs/releases/tag/v0.1.6
 (Android APK + unsigned iOS app).
 
 **Correction in 0.1.2:** Data mode (the radio's APRS/digital mode) and automatic

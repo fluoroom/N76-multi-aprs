@@ -21,7 +21,9 @@ in order:
 
 1. Select the target channel/frequency using the mode below.
 2. Wait for the radio to settle.
-3. Push a fresh phone GPS fix with `SET_POSITION` (optional).
+3. Push a fresh phone GPS fix with `SET_POSITION` (optional; by default a
+   new fix is requested for every target, so the channels in one cycle do
+   not repeat the same position).
 4. Trigger the radio-native APRS position beacon (`DO_PROG_FUNC sendLocation`).
 5. Hold for the APRS transmission, then move to the next target.
 
@@ -60,6 +62,10 @@ a clear error instead of transmitting at an unexpected power.
   session runs.
 - Sends `SET_POSITION` (lat/lon, altitude, speed, heading, UTC, accuracy) before
   every beacon and at most every ~10 s while running.
+- **New fix for each target** (default on): before each channel/frequency turn
+  the app asks the GPS for a current fix and will not reuse the sample sent on
+  the previous target. Turn it off in **Settings → Position** to reuse the
+  latest streamed fix for the whole cycle.
 - Registers the radio's `positionChange` notification, which the firmware
   requires before it will transmit position beacons.
 - GPS source can be switched to **Radio GPS**: the app then only triggers
@@ -96,13 +102,13 @@ restored from the home banner or the radio screen after reconnecting.
 ### Android
 
 Download the APK from the
-[latest release](https://github.com/fluoroom/N76-multi-aprs/releases/tag/v0.1.5)
+[latest release](https://github.com/fluoroom/N76-multi-aprs/releases/tag/v0.1.6)
 or from **Actions → Build → Artifacts**, then:
 
 ```bash
 # If coming from debug-signed v0.1.0/v0.1.1, uninstall once.
 adb uninstall com.fluoroom.n76multiaprs
-adb install n76-multi-aprs-v0.1.5.apk
+adb install n76-multi-aprs-v0.1.6.apk
 ```
 
 Tagged builds now use a persistent release key; see [docs/SIGNING.md](docs/SIGNING.md)
@@ -171,8 +177,8 @@ location and notifications.
 - **release** — attaches both artifacts to the GitHub Release for the tag.
 
 ```bash
-git tag v0.1.5
-git push origin v0.1.5
+git tag v0.1.6
+git push origin v0.1.6
 ```
 
 ## Protocol

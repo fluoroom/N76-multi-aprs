@@ -13,6 +13,10 @@ class LocationService {
 
   StreamSubscription<Position>? _subscription;
 
+  /// Position handed to the previous beacon target.  Used so a fresh-fix
+  /// session does not repeat the same sample for two targets in a row.
+  Position? _lastBeaconFix;
+
   Future<bool> ensurePermission({bool request = true}) async {
     if (!await Geolocator.isLocationServiceEnabled()) {
       lastError.value = 'Location services are turned off';
@@ -42,6 +46,98 @@ class LocationService {
     return position;
   }
 
+  /// Returns the position to push before a beacon.
+  ///
+  /// With [fresh] the platform is asked for a new fix and the sample used for
+  /// the previous target is not returned again when a newer one is available.
+  /// With [fresh] false the latest streamed fix is reused, which is the
+  /// behaviour before per-target fixes were added.
+  Future<Position?> beaconFix({required bool fresh}) async {
+    if (!fresh) {
+      final cached = freshFix();
+      if (cached != null) _lastBeaconFix = cached;
+      return cached;
+    }
+
+    final previous = _lastBeaconFix;
+    final requested = await _requestCurrentFix();
+    final cached = lastPosition.value;
+
+    // Prefer the newest sample that is newer than the previous target's fix.
+    // The stream may have advanced while the single-shot request was running.
+    Position? selected;
+    if (_isNewerThan(requested, previous)) selected = requested;
+    if (_isNewerThan(cached, previous) && _isNewerThan(cached, selected)) {
+      selected = cached;
+    }
+
+    // Some Android devices answer getCurrentPosition() with the stream's last
+    // cached sample.  Wait briefly for the stream to advance so two
+    // consecutive targets do not transmit the same position.
+    selected ??= await _waitForFixNewerThan(
+      previous,
+      const Duration(seconds: 3),
+    );
+    // If GPS cannot produce anything newer, a repeated fix is still better
+    // than no position at all; the engine logs the repeat.  Respect the same
+    // staleness limit as the cached-fix path.
+    selected ??= requested ?? freshFix();
+
+    if (selected != null) {
+      if (_isNewerThan(selected, cached)) lastPosition.value = selected;
+      _lastBeaconFix = selected;
+      lastError.value = null;
+    }
+    return selected;
+  }
+
+  Future<Position?> _requestCurrentFix() async {
+    try {
+      return await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.best,
+          timeLimit: Duration(seconds: 8),
+        ),
+      );
+    } catch (_) {
+      // The stream fallback in beaconFix() decides whether this is fatal for
+      // the beacon; do not surface a transient single-shot error in the UI.
+      return null;
+    }
+  }
+
+  static bool _isNewerThan(Position? candidate, Position? reference) {
+    if (candidate == null) return false;
+    if (reference == null) return true;
+    return candidate.timestamp.isAfter(reference.timestamp);
+  }
+
+  Future<Position?> _waitForFixNewerThan(
+    Position? reference,
+    Duration timeout,
+  ) {
+    final cached = lastPosition.value;
+    if (_isNewerThan(cached, reference)) return Future.value(cached);
+
+    final completer = Completer<Position?>();
+    Timer? timer;
+    late VoidCallback listener;
+    void finish(Position? value) {
+      if (completer.isCompleted) return;
+      lastPosition.removeListener(listener);
+      timer?.cancel();
+      completer.complete(value);
+    }
+
+    listener = () {
+      final value = lastPosition.value;
+      if (_isNewerThan(value, reference)) finish(value);
+    };
+    lastPosition.addListener(listener);
+    timer = Timer(timeout, () => finish(null));
+    return completer.future;
+  }
+
   Future<Position?> currentPosition() async {
     try {
       final position = await Geolocator.getCurrentPosition(
@@ -64,6 +160,7 @@ class LocationService {
 
   Future<void> start() async {
     await stop();
+    _lastBeaconFix = null;
     final settings = defaultTargetPlatform == TargetPlatform.iOS
         ? AppleSettings(
             accuracy: LocationAccuracy.best,

@@ -202,6 +202,7 @@ class BeaconJob {
     required this.txMs,
     required this.beaconOnStart,
     required this.usePhoneGps,
+    required this.freshFixPerTarget,
     required this.restoreOnStop,
   });
 
@@ -215,6 +216,10 @@ class BeaconJob {
   final int txMs;
   final bool beaconOnStart;
   final bool usePhoneGps;
+
+  /// Ask the phone GPS for a new fix before every target instead of reusing
+  /// the latest streamed sample for the whole cycle.
+  final bool freshFixPerTarget;
   final bool restoreOnStop;
 }
 

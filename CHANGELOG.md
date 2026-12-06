@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.6 — 2026-12-05
+
+Fresh GPS fix for every beacon target.
+
+- Before each channel/frequency beacon turn the app now asks the phone GPS for
+  a current fix instead of reusing the position sent on the previous target.
+  If the platform returns an unchanged cached sample, the app waits briefly for
+  the live stream to advance; if no newer fix exists it repeats the last known
+  position and logs that the beacon is not using a new fix.
+- Configurable in **Settings → Position → New GPS fix for each target**
+  (default **on**). Turning it off restores the previous behaviour of reusing
+  the latest streamed fix for the whole cycle.
+- Stop now aborts a beacon cleanly if it is still waiting for a fresh GPS fix.
+
 ## 0.1.5 — 2026-11-29
 
 Per-target TX power override for VFO modes.

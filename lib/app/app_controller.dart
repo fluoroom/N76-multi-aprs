@@ -443,8 +443,8 @@ class AppController extends ChangeNotifier {
           pendingSnapshot = snapshot;
           unawaited(store.saveSnapshot(snapshot));
         },
-        positionProvider: () {
-          final fix = location.freshFix();
+        positionProvider: ({required bool fresh}) async {
+          final fix = await location.beaconFix(fresh: fresh);
           if (fix == null) return null;
           return LocationService.toRadioPosition(fix);
         },

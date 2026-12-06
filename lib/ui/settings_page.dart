@@ -120,6 +120,29 @@ class SettingsPage extends StatelessWidget {
                               config.copyWith(usePhoneGps: value),
                             ),
                     ),
+                    const Divider(),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text(
+                        'New GPS fix for each target',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      subtitle: const Text(
+                        'Ask the GPS for a current position before every '
+                        'channel/frequency beacon instead of reusing the '
+                        'previous fix',
+                        style: TextStyle(fontSize: 11),
+                      ),
+                      value: config.freshFixPerTarget,
+                      onChanged: controller.sessionBusy || !config.usePhoneGps
+                          ? null
+                          : (value) => controller.updateConfig(
+                              config.copyWith(freshFixPerTarget: value),
+                            ),
+                    ),
                     if (controller.lastFix != null)
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
@@ -283,7 +306,7 @@ class SettingsPage extends StatelessWidget {
               const SizedBox(height: 14),
               SectionCard(
                 title: 'About',
-                subtitle: 'N76 Multi APRS 0.1.0 · Apache-2.0',
+                subtitle: 'N76 Multi APRS 0.1.6 · Apache-2.0',
                 child: const Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [

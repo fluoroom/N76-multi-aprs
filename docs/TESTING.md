@@ -44,7 +44,7 @@ Loaded N configured channel records
 **0 / OFF**, and the radio does not auto-beacon on its own timer. Only the
 app-triggered beacons appear.
 
-**If Data mode turns off:** stop and report. 0.1.5 must never clear that bit.
+**If Data mode turns off:** stop and report. 0.1.6 must never clear that bit.
 **If the radio still auto-beacons:** report whether the share interval visibly
 changed and whether beacons correlate with the app's cycle.
 
@@ -165,10 +165,17 @@ If the app is killed instead of stopped, reconnect and use the home banner
 
 1. Put the phone outdoors with a clear sky view.
 2. Compare the APRS position on aprs.fi or the radio screen with the phone.
-3. Walk/drive a short distance.
+3. Walk/drive a short distance, with **New GPS fix for each target** on
+   (Settings → Position, default).
+4. Use at least two targets in one cycle and check the timestamps on the two
+   APRS packets.
 
-**Expected:** coordinates within a few tens of metres; speed and heading update
-on subsequent beacons. Altitude may be less accurate.
+**Expected:** coordinates within a few tens of metres; each target in a cycle
+gets its own GPS acquisition, so speed, heading and packet time advance from
+target to target rather than repeating the first target's position. If the
+app logs `GPS returned no newer fix`, the phone could not produce a new
+sample before that beacon; record how often it happens and whether the phone
+was stationary.
 
 ## 10. Background / screen off
 

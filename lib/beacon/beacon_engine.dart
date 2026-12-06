@@ -13,6 +13,14 @@ import '../radio/radio_models.dart';
 import '../radio/radio_ops.dart';
 import 'beacon_models.dart';
 
+/// Supplies the phone position for one beacon.
+///
+/// [fresh] is true when the job asks for a new GPS fix for every target; the
+/// provider can then bypass its cached/streamed position.
+typedef BeaconPositionProvider = Future<RadioPosition?> Function({
+  required bool fresh,
+});
+
 class BeaconEngine {
   BeaconEngine({
     required this.ops,
@@ -27,7 +35,7 @@ class BeaconEngine {
   /// Called with a snapshot when a session starts, and with null after a
   /// successful restore.  The controller persists it for crash recovery.
   final void Function(RadioSnapshot? snapshot)? onSnapshotChanged;
-  final RadioPosition? Function()? positionProvider;
+  final BeaconPositionProvider? positionProvider;
 
   final ValueNotifier<BeaconStatus> status = ValueNotifier(
     const BeaconStatus(),
@@ -41,6 +49,7 @@ class BeaconEngine {
   bool _suspended = false;
   bool _noFixLogged = false;
   int _cycles = 0;
+  DateTime? _lastPositionTimeUtc;
   Future<void>? _cycleFuture;
 
   BeaconJob? get job => _job;
@@ -69,6 +78,7 @@ class BeaconEngine {
     _suspended = false;
     _noFixLogged = false;
     _cycles = 0;
+    _lastPositionTimeUtc = null;
     _set(
       running: true,
       busy: false,
@@ -258,7 +268,7 @@ class BeaconEngine {
         );
         await ops.setBeaconChannelId(target.channelId);
         if (!await _settle(job.settleMs)) return;
-        await _sendFreshPosition(job);
+        if (!await _sendFreshPosition(job, target)) return;
         _set(
           phase: BeaconPhase.transmitting,
           message: 'Transmitting ${target.shortLabel}',
@@ -273,7 +283,7 @@ class BeaconEngine {
         );
         await _loadTargetToVfo(Vfo.a, target, dualWatch: false);
         if (!await _settle(job.settleMs)) return;
-        await _sendFreshPosition(job);
+        if (!await _sendFreshPosition(job, target)) return;
         _set(
           phase: BeaconPhase.transmitting,
           message: 'Transmitting ${target.shortLabel}',
@@ -289,7 +299,7 @@ class BeaconEngine {
         );
         await _loadTargetToVfo(vfo, target, dualWatch: true, select: vfo);
         if (!await _settle(job.settleMs)) return;
-        await _sendFreshPosition(job);
+        if (!await _sendFreshPosition(job, target)) return;
         _set(
           phase: BeaconPhase.transmitting,
           message: 'Transmitting ${target.shortLabel}',
@@ -381,9 +391,26 @@ class BeaconEngine {
     }
   }
 
-  Future<void> _sendFreshPosition(BeaconJob job) async {
-    if (!job.usePhoneGps) return;
-    final position = positionProvider?.call();
+  /// Returns false when the engine was stopped while waiting for the fix.
+  Future<bool> _sendFreshPosition(BeaconJob job, BeaconTarget target) async {
+    if (!job.usePhoneGps) return true;
+    final provider = positionProvider;
+    if (provider == null) return true;
+
+    if (job.freshFixPerTarget) {
+      _set(
+        phase: BeaconPhase.switching,
+        message: 'Getting a new GPS fix for ${target.shortLabel}...',
+      );
+    }
+    RadioPosition? position;
+    try {
+      position = await provider(fresh: job.freshFixPerTarget);
+    } catch (error) {
+      _log('Could not get a phone GPS fix: $error', isError: true);
+      return _running;
+    }
+    if (!_running) return false;
     if (position == null) {
       if (!_noFixLogged) {
         _noFixLogged = true;
@@ -392,9 +419,23 @@ class BeaconEngine {
           isError: true,
         );
       }
-      return;
+      return true;
     }
+
+    _noFixLogged = false;
+    final previous = _lastPositionTimeUtc;
+    if (job.freshFixPerTarget &&
+        previous != null &&
+        !position.timeUtc.isAfter(previous)) {
+      _log(
+        'GPS returned no newer fix for ${target.shortLabel}; '
+        'this beacon repeats the previous position',
+        isError: true,
+      );
+    }
+    _lastPositionTimeUtc = position.timeUtc;
     await ops.sendPosition(position);
+    return _running;
   }
 
   Future<bool> _settle(int milliseconds) async {

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +9,7 @@ import 'package:n76_multi_aprs/radio/radio_ops.dart';
 
 class FakeRadioOps implements BeaconRadioOps {
   final List<String> calls = [];
+  final List<RadioPosition> positions = [];
   int triggers = 0;
   RadioSnapshot? restored;
   int autoShareInterval = 300;
@@ -89,6 +91,7 @@ class FakeRadioOps implements BeaconRadioOps {
   @override
   Future<void> sendPosition(RadioPosition position) async {
     calls.add('position');
+    positions.add(position);
   }
 
   @override
@@ -114,6 +117,8 @@ BeaconJob job({
   required BeaconMode mode,
   required List<BeaconTarget> targets,
   List<BeaconTarget> monitors = const [],
+  bool usePhoneGps = false,
+  bool freshFixPerTarget = false,
 }) {
   return BeaconJob(
     mode: mode,
@@ -123,7 +128,8 @@ BeaconJob job({
     settleMs: 1,
     txMs: 1,
     beaconOnStart: false,
-    usePhoneGps: false,
+    usePhoneGps: usePhoneGps,
+    freshFixPerTarget: freshFixPerTarget,
     restoreOnStop: true,
   );
 }
@@ -281,6 +287,118 @@ void main() {
     expect(ops.calls.last, 'select:b');
 
     await engine.stop();
+    engine.dispose();
+  });
+
+  test('fresh fix mode gets a new position for every target', () async {
+    final ops = FakeRadioOps();
+    final freshFlags = <bool>[];
+    final engine = BeaconEngine(
+      ops: ops,
+      onLog: (_) {},
+      positionProvider: ({required bool fresh}) async {
+        freshFlags.add(fresh);
+        final index = freshFlags.length;
+        return RadioPosition(
+          latitude: 40.0 + index,
+          longitude: -3.0 - index,
+          timeUtc: DateTime.utc(2026, 1, 1, 0, 0, index),
+        );
+      },
+    );
+    await engine.start(
+      job(
+        mode: BeaconMode.native,
+        targets: [channel(4), channel(12), channel(20)],
+        usePhoneGps: true,
+        freshFixPerTarget: true,
+      ),
+    );
+    await engine.runCycleNow();
+
+    expect(freshFlags, [true, true, true]);
+    expect(ops.positions, hasLength(3));
+    expect(ops.positions.map((position) => position.latitude).toList(), [
+      41.0,
+      42.0,
+      43.0,
+    ]);
+    // Every target gets its own sample, never a copy of the previous one.
+    expect(
+      ops.positions.map((position) => position.timeUtc).toSet(),
+      hasLength(3),
+    );
+    await engine.stop();
+    engine.dispose();
+  });
+
+  test('cached fix mode reuses the latest streamed position', () async {
+    final ops = FakeRadioOps();
+    final freshFlags = <bool>[];
+    final fix = RadioPosition(
+      latitude: 40.0,
+      longitude: -3.0,
+      timeUtc: DateTime.utc(2026, 1, 1),
+    );
+    final engine = BeaconEngine(
+      ops: ops,
+      onLog: (_) {},
+      positionProvider: ({required bool fresh}) async {
+        freshFlags.add(fresh);
+        return fix;
+      },
+    );
+    await engine.start(
+      job(
+        mode: BeaconMode.native,
+        targets: [channel(4), channel(12)],
+        usePhoneGps: true,
+      ),
+    );
+    await engine.runCycleNow();
+
+    expect(freshFlags, [false, false]);
+    expect(ops.positions, hasLength(2));
+    expect(ops.positions.every((position) => identical(position, fix)), isTrue);
+    await engine.stop();
+    engine.dispose();
+  });
+
+  test('stop during a slow fresh fix does not trigger the beacon', () async {
+    final ops = FakeRadioOps();
+    final fix = Completer<RadioPosition?>();
+    final providerStarted = Completer<void>();
+    final engine = BeaconEngine(
+      ops: ops,
+      onLog: (_) {},
+      positionProvider: ({required bool fresh}) {
+        providerStarted.complete();
+        return fix.future;
+      },
+    );
+    await engine.start(
+      job(
+        mode: BeaconMode.native,
+        targets: [channel(4)],
+        usePhoneGps: true,
+        freshFixPerTarget: true,
+      ),
+    );
+    final cycle = engine.runCycleNow();
+    await providerStarted.future;
+    final stopping = engine.stop();
+    fix.complete(
+      RadioPosition(
+        latitude: 40.0,
+        longitude: -3.0,
+        timeUtc: DateTime.utc(2026, 1, 1),
+      ),
+    );
+    await cycle;
+    await stopping;
+
+    expect(ops.triggers, 0);
+    expect(ops.positions, isEmpty);
     engine.dispose();
   });
 

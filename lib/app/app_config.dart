@@ -12,6 +12,7 @@ class AppConfig {
     this.txMs = 3500,
     this.beaconOnStart = true,
     this.usePhoneGps = true,
+    this.freshFixPerTarget = true,
     this.restoreOnStop = true,
     this.autoConnect = true,
     this.verboseLogging = true,
@@ -29,6 +30,7 @@ class AppConfig {
   final int txMs;
   final bool beaconOnStart;
   final bool usePhoneGps;
+  final bool freshFixPerTarget;
   final bool restoreOnStop;
   final bool autoConnect;
   final bool verboseLogging;
@@ -46,6 +48,7 @@ class AppConfig {
     txMs: txMs,
     beaconOnStart: beaconOnStart,
     usePhoneGps: usePhoneGps,
+    freshFixPerTarget: freshFixPerTarget,
     restoreOnStop: restoreOnStop,
   );
 
@@ -58,6 +61,7 @@ class AppConfig {
     int? txMs,
     bool? beaconOnStart,
     bool? usePhoneGps,
+    bool? freshFixPerTarget,
     bool? restoreOnStop,
     bool? autoConnect,
     bool? verboseLogging,
@@ -76,6 +80,7 @@ class AppConfig {
       txMs: txMs ?? this.txMs,
       beaconOnStart: beaconOnStart ?? this.beaconOnStart,
       usePhoneGps: usePhoneGps ?? this.usePhoneGps,
+      freshFixPerTarget: freshFixPerTarget ?? this.freshFixPerTarget,
       restoreOnStop: restoreOnStop ?? this.restoreOnStop,
       autoConnect: autoConnect ?? this.autoConnect,
       verboseLogging: verboseLogging ?? this.verboseLogging,
@@ -101,6 +106,7 @@ class AppConfig {
     'txMs': txMs,
     'beaconOnStart': beaconOnStart,
     'usePhoneGps': usePhoneGps,
+    'freshFixPerTarget': freshFixPerTarget,
     'restoreOnStop': restoreOnStop,
     'autoConnect': autoConnect,
     'verboseLogging': verboseLogging,
@@ -135,6 +141,7 @@ class AppConfig {
       txMs: json['txMs'] as int? ?? 3500,
       beaconOnStart: json['beaconOnStart'] as bool? ?? true,
       usePhoneGps: json['usePhoneGps'] as bool? ?? true,
+      freshFixPerTarget: json['freshFixPerTarget'] as bool? ?? true,
       restoreOnStop: json['restoreOnStop'] as bool? ?? true,
       autoConnect: json['autoConnect'] as bool? ?? true,
       verboseLogging: json['verboseLogging'] as bool? ?? true,

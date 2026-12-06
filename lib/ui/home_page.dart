@@ -882,7 +882,11 @@ class _GpsCard extends StatelessWidget {
     final stale = age == null || age.inSeconds > 30;
     return SectionCard(
       title: 'Position source',
-      subtitle: 'Phone GPS is sent to the radio with SET_POSITION.',
+      subtitle: !controller.config.usePhoneGps
+          ? 'Phone GPS is off; the radio uses its own position.'
+          : controller.config.freshFixPerTarget
+          ? 'A new phone GPS fix is acquired for every beacon target.'
+          : 'The latest phone GPS fix is reused across the cycle.',
       trailing: Switch(
         value: controller.config.usePhoneGps,
         onChanged: controller.sessionBusy
