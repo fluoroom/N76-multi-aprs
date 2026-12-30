@@ -174,10 +174,13 @@ location and notifications.
 
 `.github/workflows/build.yml`:
 
-- **test** — `flutter analyze` + `flutter test` on every push/PR.
+- **test** — `flutter analyze` + `flutter test` on `v*` tags and pull requests.
 - **android** — release APK on `v*` tags and manual dispatch.
 - **ios** — unsigned `Runner.app` zip on `v*` tags and manual dispatch.
 - **release** — attaches both artifacts to the GitHub Release for the tag.
+
+Pushing a `v*` tag runs the workflow once; pushing the matching `main` commit
+does not start a second run.
 
 ```bash
 git tag v0.1.7
