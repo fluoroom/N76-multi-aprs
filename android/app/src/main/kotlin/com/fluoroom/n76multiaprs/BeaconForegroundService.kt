@@ -101,10 +101,8 @@ class BeaconForegroundService : Service() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        // Do not leave a wake lock and an empty notification behind if the
-        // user swipes the task away; the Dart engine may be gone at that point.
-        stopForegroundCompat()
-        stopSelf()
+        // Keep running when the user swipes the task away or taps "Close all
+        // apps"; only an explicit stop from Dart ends the beacon session.
         super.onTaskRemoved(rootIntent)
     }
 

@@ -44,7 +44,7 @@ Loaded N configured channel records
 **0 / OFF**, and the radio does not auto-beacon on its own timer. Only the
 app-triggered beacons appear.
 
-**If Data mode turns off:** stop and report. 0.1.6 must never clear that bit.
+**If Data mode turns off:** stop and report. 0.1.7 must never clear that bit.
 **If the radio still auto-beacons:** report whether the share interval visibly
 changed and whether beacons correlate with the app's cycle.
 
@@ -182,9 +182,14 @@ was stationary.
 1. Start a 60 s session with two targets.
 2. Turn the screen off and leave the phone alone for 10–15 minutes.
 3. Check the APRS-IS track or a local receiver.
+4. Reopen the app, then press the recents **Close all apps** button (or swipe
+   the N76 Multi APRS card away) and leave the phone alone for another 10–15
+   minutes.
 
-**Expected:** beacons continue at the configured interval. The ongoing
-notification stays visible.
+**Expected:** beacons continue at the configured interval in both cases. The
+ongoing notification stays visible after **Close all apps**, and tapping it
+reopens the running session with its log and status intact. **STOP** in the app
+still ends the session and restores the radio configuration.
 
 If it stops, disable battery optimization for N76 Multi APRS and repeat. Record
 the phone vendor/model — OEM task killers are the usual cause.

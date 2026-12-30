@@ -306,7 +306,7 @@ class SettingsPage extends StatelessWidget {
               const SizedBox(height: 14),
               SectionCard(
                 title: 'About',
-                subtitle: 'N76 Multi APRS 0.1.6 · Apache-2.0',
+                subtitle: 'N76 Multi APRS 0.1.7 · Apache-2.0',
                 child: const Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [

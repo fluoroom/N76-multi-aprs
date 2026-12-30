@@ -102,13 +102,13 @@ restored from the home banner or the radio screen after reconnecting.
 ### Android
 
 Download the APK from the
-[latest release](https://github.com/fluoroom/N76-multi-aprs/releases/tag/v0.1.6)
+[latest release](https://github.com/fluoroom/N76-multi-aprs/releases/tag/v0.1.7)
 or from **Actions → Build → Artifacts**, then:
 
 ```bash
 # If coming from debug-signed v0.1.0/v0.1.1, uninstall once.
 adb uninstall com.fluoroom.n76multiaprs
-adb install n76-multi-aprs-v0.1.6.apk
+adb install n76-multi-aprs-v0.1.7.apk
 ```
 
 Tagged builds now use a persistent release key; see [docs/SIGNING.md](docs/SIGNING.md)
@@ -141,8 +141,11 @@ Then sign/run from Xcode. The iOS target only supports the BLE link.
    one interval.
 
 While a session runs, a foreground notification and a partial wake lock keep
-the Bluetooth link and GPS alive with the screen off. Stop the session from the
-app (not by swiping it away) so the radio configuration is restored.
+the Bluetooth link and GPS alive with the screen off. Swiping the app away from
+recents or pressing **Close all apps** does not stop an active session: the
+notification stays in the shade and the beacon schedule continues. Open the app
+from the notification and tap **STOP** to end the session and restore the radio
+configuration.
 
 ## Build locally
 
@@ -177,8 +180,8 @@ location and notifications.
 - **release** — attaches both artifacts to the GitHub Release for the tag.
 
 ```bash
-git tag v0.1.6
-git push origin v0.1.6
+git tag v0.1.7
+git push origin v0.1.7
 ```
 
 ## Protocol
@@ -204,8 +207,9 @@ field layouts and the Android RFCOMM fallback sequence are adapted from it.
 - Radio writes may persist to NVRAM. The app writes settings once per target
   switch; see the flash-wear note in `docs/PROTOCOL.md`.
 - A session needs the app process alive. The foreground service and wake lock
-  are designed for screen-off operation, but aggressive OEM battery managers
-  can still kill it; disable battery optimisation for this app.
+  are designed for screen-off operation and for surviving task removal /
+  **Close all apps**, but aggressive OEM battery managers can still kill it;
+  disable battery optimisation for this app.
 - No APRS packet editing, messaging, TNC, or map.
 - iOS background BLE is best-effort; iOS may suspend the app after long periods.
 - `flutter_blue_plus` is used under its nonprofit/personal license. Commercial

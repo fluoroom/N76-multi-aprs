@@ -23,7 +23,7 @@
 
     <application
         android:label="N76 Multi APRS"
-        android:name="${applicationName}"
+        android:name=".N76Application"
         android:icon="@mipmap/ic_launcher">
         <activity
             android:name=".MainActivity"

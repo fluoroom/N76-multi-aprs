@@ -1,6 +1,6 @@
 # Questions for the radio owner
 
-**v0.1.6 is built and published:** https://github.com/fluoroom/N76-multi-aprs/releases/tag/v0.1.6
+**v0.1.7 is built and published:** https://github.com/fluoroom/N76-multi-aprs/releases/tag/v0.1.7
 (Android APK + unsigned iOS app).
 
 **Correction in 0.1.2:** Data mode (the radio's APRS/digital mode) and automatic
@@ -175,6 +175,8 @@ Answer: `__________`
 
 - Phone model / Android version: `__________`
 - Did beacons continue with the screen off for 10+ minutes? `__________`
+- Did beacons continue after pressing **Close all apps** (swiping the task
+  away)? `__________`
 - Did you need to disable battery optimization? `__________`
 
 ---

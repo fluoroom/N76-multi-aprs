@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.7 — 2026-12-30
+
+Active sessions survive swiping the app away or **Close all apps**.
+
+- The Flutter engine is now owned by the Android `Application` and shared with
+  `MainActivity`, so removing the task no longer destroys the Dart controller,
+  the radio link, the GPS stream or the beacon schedule.
+- The foreground service no longer stops itself in `onTaskRemoved`, and the
+  activity no longer stops the service when it finishes. The ongoing
+  notification and partial wake lock stay up while the session is active.
+- Reopen the app from the ongoing notification to check status; tap **STOP**
+  in the app (or restart/disconnect from the app) when you want the radio
+  configuration restored.
+- Aggressive OEM battery managers can still kill background processes; disable
+  battery optimisation for N76 Multi APRS if that happens.
+
 ## 0.1.6 — 2026-12-05
 
 Fresh GPS fix for every beacon target.
